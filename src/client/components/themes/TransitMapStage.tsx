@@ -3,7 +3,7 @@ import { Play } from "lucide-react";
 import type { VideoItem } from "../../../shared/types";
 import { formatTimecode } from "../../lib/format";
 
-type LineId = "premiere" | "cinema" | "showcase" | "vault";
+type LineId = "premiere" | "cinema" | "showcase" | "vault" | "express";
 
 interface TransitLineDef {
   id: LineId;
@@ -17,7 +17,7 @@ interface StationSlot {
   x: number;
   y: number;
   lines: LineId[];
-  labelPos: "top" | "bottom" | "left" | "right";
+  labelPos: "top" | "bottom" | "left" | "right" | "bottom-right";
   isInterchange?: boolean;
   fallbackLabel: string;
 }
@@ -35,41 +35,49 @@ const TRANSIT_LINES: TransitLineDef[] = [
     name: "Cinema line",
     color: "#1d68d8",
     path: "M 234 38 L 234 268 L 296 330 L 672 330",
-    delayMs: 110,
+    delayMs: 130,
+  },
+  {
+    id: "express",
+    name: "Express line",
+    color: "#d91e2a",
+    path: "M 408 38 L 354 92 L 354 252 L 262 344 L 168 344 L 146 322",
+    delayMs: 260,
   },
   {
     id: "showcase",
     name: "Showcase line",
     color: "#d61f84",
     path: "M 342 64 L 418 64 L 456 102 L 456 364 L 418 402 L 330 402",
-    delayMs: 220,
+    delayMs: 390,
   },
   {
     id: "vault",
     name: "Vault line",
     color: "#1c8c4c",
     path: "M 578 38 L 578 242 L 616 280 L 672 280",
-    delayMs: 330,
+    delayMs: 520,
   },
 ];
 
 // Cleanly spaced Vignelli stations mapped directly to actual Stream Chat library videos
 const STATION_SLOTS: StationSlot[] = [
   { x: 234, y: 202, lines: ["premiere", "cinema"], labelPos: "top", isInterchange: true, fallbackLabel: "Main Hub" },
-  { x: 456, y: 146, lines: ["premiere", "showcase"], labelPos: "left", isInterchange: true, fallbackLabel: "Cloud HLS" },
+  { x: 456, y: 146, lines: ["premiere", "showcase"], labelPos: "bottom-right", isInterchange: true, fallbackLabel: "Cloud HLS" },
   { x: 456, y: 330, lines: ["cinema", "showcase"], labelPos: "bottom", isInterchange: true, fallbackLabel: "Live Sync" },
   { x: 578, y: 146, lines: ["premiere", "vault"], labelPos: "top", isInterchange: true, fallbackLabel: "Vault Stop" },
   { x: 234, y: 112, lines: ["cinema"], labelPos: "left", fallbackLabel: "Screening" },
+  { x: 354, y: 242, lines: ["express"], labelPos: "left", fallbackLabel: "Express Stop" },
   { x: 132, y: 202, lines: ["premiere"], labelPos: "top", fallbackLabel: "Queue Stop" },
+  { x: 286, y: 320, lines: ["express", "cinema"], labelPos: "bottom", isInterchange: true, fallbackLabel: "South Cross" },
   { x: 578, y: 214, lines: ["vault"], labelPos: "right", fallbackLabel: "Archive" },
-  { x: 344, y: 330, lines: ["cinema"], labelPos: "bottom", fallbackLabel: "Late Show" },
   { x: 456, y: 242, lines: ["showcase"], labelPos: "left", fallbackLabel: "Encore" },
-  { x: 342, y: 64, lines: ["showcase"], labelPos: "top", fallbackLabel: "Opening" },
 ];
 
 const LINE_COLORS: Record<LineId, string> = {
   premiere: "#f26b21",
   cinema: "#1d68d8",
+  express: "#d91e2a",
   showcase: "#d61f84",
   vault: "#1c8c4c",
 };
@@ -77,6 +85,7 @@ const LINE_COLORS: Record<LineId, string> = {
 const LINE_LABELS: Record<LineId, string> = {
   premiere: "Premiere",
   cinema: "Cinema",
+  express: "Express",
   showcase: "Showcase",
   vault: "Vault",
 };
@@ -293,6 +302,8 @@ export function TransitMapStage({
               {[
                 { x: 54, y: 202, color: "#f26b21" },
                 { x: 234, y: 38, color: "#1d68d8" },
+                { x: 408, y: 38, color: "#d91e2a" },
+                { x: 146, y: 322, color: "#d91e2a" },
                 { x: 330, y: 402, color: "#d61f84" },
                 { x: 578, y: 38, color: "#1c8c4c" },
               ].map((end, idx) => (
@@ -305,7 +316,7 @@ export function TransitMapStage({
                   stroke="#0b0b0d"
                   strokeWidth={2}
                   className="transit-node-pop"
-                  style={{ animationDelay: `${260 + idx * 55}ms` }}
+                  style={{ animationDelay: `${310 + idx * 65}ms` }}
                 />
               ))}
 
@@ -321,6 +332,10 @@ export function TransitMapStage({
                 let anchor: "start" | "middle" | "end" = "middle";
                 if (slot.labelPos === "bottom") {
                   textY = slot.y + 22;
+                } else if (slot.labelPos === "bottom-right") {
+                  textX = slot.x + 12;
+                  textY = slot.y + 22;
+                  anchor = "start";
                 } else if (slot.labelPos === "left") {
                   textX = slot.x - 14;
                   textY = slot.isInterchange ? slot.y - 12 : slot.y + 4;
@@ -386,7 +401,7 @@ export function TransitMapStage({
                       stroke="#0b0b0d"
                       strokeWidth={isSelected ? 2 : 2.5}
                       className="transit-node-pop"
-                      style={{ animationDelay: `${180 + idx * 45}ms` }}
+                      style={{ animationDelay: `${220 + idx * 55}ms` }}
                     />
 
                     {/* Crisp Station Label with Subtle White Halo */}
@@ -396,7 +411,7 @@ export function TransitMapStage({
                       textAnchor={anchor}
                       className="transit-node-pop"
                       style={{
-                        animationDelay: `${220 + idx * 45}ms`,
+                        animationDelay: `${265 + idx * 55}ms`,
                         fontSize: isSelected ? "12px" : "11px",
                         fontWeight: isSelected ? 800 : 600,
                         fill: "#0b0b0d",

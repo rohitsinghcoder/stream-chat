@@ -446,12 +446,12 @@ html[data-theme="slipbox"] .world-card-interactive:hover {
 .transit-line-draw {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: transit-stroke-draw 780ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: transit-stroke-draw 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .transit-node-pop {
   opacity: 0;
-  animation: transit-node-appear 260ms ease-out forwards;
+  animation: transit-node-appear 300ms ease-out forwards;
 }
 
 .transit-active-pulse {
