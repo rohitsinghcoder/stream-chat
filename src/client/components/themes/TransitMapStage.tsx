@@ -455,43 +455,63 @@ export function TransitMapStage({
               })}
             </div>
 
-            {/* Swiss "How a screening travels" 4-column colored hairline strip */}
-            <div className="grid grid-cols-2 gap-4 pt-1 sm:grid-cols-4">
+            {/* Swiss "How a screening travels" 5-column colored hairline strip matching all 5 lines */}
+            <div className="grid grid-cols-2 gap-3.5 pt-1 sm:grid-cols-5">
               {[
                 {
+                  lineId: "premiere" as LineId,
                   label: "Select",
                   color: "#f26b21",
-                  desc: "Click any station or upload your own film.",
+                  desc: "Pick any station or upload your own film.",
                 },
                 {
+                  lineId: "cinema" as LineId,
                   label: "Invite",
                   color: "#1d68d8",
                   desc: "Share a 6-letter code or 1-tap link.",
                 },
                 {
+                  lineId: "express" as LineId,
+                  label: "Express",
+                  color: "#e03131",
+                  desc: "No signup wall—friends jump straight in.",
+                },
+                {
+                  lineId: "showcase" as LineId,
                   label: "Lockstep",
                   color: "#d61f84",
                   desc: "Host drives play, pause, and timeline scrub.",
                 },
                 {
+                  lineId: "vault" as LineId,
                   label: "Chat live",
                   color: "#1c8c4c",
                   desc: "React with timestamped messages beside the screen.",
                 },
-              ].map((step) => (
-                <div key={step.label} className="space-y-1.5">
-                  <p className="text-xs font-extrabold tracking-[-0.01em] text-[#0b0b0d]">
-                    {step.label}
-                  </p>
-                  <div
-                    className="h-[3px] w-full rounded-full"
-                    style={{ backgroundColor: step.color }}
-                  />
-                  <p className="text-[11px] leading-snug text-[#52525e]">
-                    {step.desc}
-                  </p>
-                </div>
-              ))}
+              ].map((step) => {
+                const dimmed = focusedLine !== null && focusedLine !== step.lineId;
+                return (
+                  <button
+                    key={step.label}
+                    type="button"
+                    onClick={() => handleToggleLine(step.lineId)}
+                    className={`space-y-1.5 text-left transition-opacity cursor-pointer ${
+                      dimmed ? "opacity-35 hover:opacity-80" : "opacity-100"
+                    }`}
+                  >
+                    <p className="text-xs font-extrabold tracking-[-0.01em] text-[#0b0b0d]">
+                      {step.label}
+                    </p>
+                    <div
+                      className="h-[3px] w-full rounded-full"
+                      style={{ backgroundColor: step.color }}
+                    />
+                    <p className="text-[11px] leading-snug text-[#52525e]">
+                      {step.desc}
+                    </p>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
