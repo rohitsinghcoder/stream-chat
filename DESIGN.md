@@ -17,6 +17,13 @@ colors:
   sync-green: "#22c55e"
   sync-warn: "#eab308"
   sync-error: "#ef4444"
+  linen-ground: "#f4efe6"
+  parchment-surface: "#fbf8f1"
+  oat-elevated: "#efe8da"
+  espresso-ink: "#221e19"
+  umber-secondary: "#534a3d"
+  forest-sage: "#2e5339"
+  terracotta-warm: "#b56534"
 typography:
   display:
     fontFamily: "Manrope, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
@@ -24,6 +31,12 @@ typography:
     fontWeight: 800
     lineHeight: 1.15
     letterSpacing: "-0.025em"
+  display-light:
+    fontFamily: "Spectral, Georgia, Times New Roman, serif"
+    fontSize: "2.25rem"
+    fontWeight: 600
+    lineHeight: 1.12
+    letterSpacing: "-0.02em"
   headline:
     fontFamily: "Manrope, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
     fontSize: "1.125rem"
@@ -129,7 +142,8 @@ The palette stays strictly restrained: cool matte dark neutrals step between can
 
 ## Typography
 
-**Display & UI Font:** Manrope (fallback `-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif`)
+**Display & UI Font (Dark Mode):** Manrope (fallback `-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif`)
+**Editorial Display Font (Botanical Light Mode):** Spectral (fallback `Georgia, Times New Roman, serif`)
 **Telemetry & Code Font:** JetBrains Mono (fallback `ui-monospace, SFMono-Regular, Menlo, monospace`)
 
 **Character:** Manrope provides tight geometric clarity at compact app sizes in dark lighting, while JetBrains Mono with `tabular-nums` guarantees timecodes (`03:06`), room codes (`P39T4U`), and millisecond drift (`18ms`) never jitter horizontally during live playback.
