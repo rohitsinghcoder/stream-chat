@@ -198,7 +198,7 @@ export function RoomSidebar({
                 placeholder="Message the room…"
                 maxLength={500}
                 aria-label="Send chat message"
-                className="world-control h-9 flex-1 border border-[var(--border-strong)] bg-[var(--bg-cinema)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
+                className="world-control h-9 flex-1 border border-[var(--border-strong)] bg-[var(--bg-input)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
               />
               <button
                 type="submit"

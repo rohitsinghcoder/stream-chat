@@ -6,13 +6,17 @@ html[data-theme="dark"] {
   --bg-header: rgba(9, 10, 13, 0.95);
   --bg-bar: #0d0f14;
   --bg-surface: #111318;
+  --bg-input: #090a0d;
   --bg-elevated: #181b23;
   --bg-hover: #1f232e;
   --border-subtle: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.16);
+  --header-border: rgba(255, 255, 255, 0.08);
   --text-primary: #f3f4f6;
   --text-secondary: #a3acb9;
   --text-muted: #8e97a6;
+  --text-on-canvas: #f3f4f6;
+  --text-on-canvas-muted: #a3acb9;
   --accent-amber: #f0a528;
   --accent-amber-hover: #f7b94b;
   --accent-ink: #090a0d;
@@ -47,13 +51,17 @@ html[data-theme="light"] {
   --bg-header: rgba(244, 239, 230, 0.90);
   --bg-bar: #ebe3d5;
   --bg-surface: #fbf8f1;
+  --bg-input: #f4efe6;
   --bg-elevated: #efe8da;
   --bg-hover: #e5dcc9;
   --border-subtle: rgba(68, 56, 40, 0.13);
   --border-strong: rgba(68, 56, 40, 0.25);
+  --header-border: rgba(68, 56, 40, 0.13);
   --text-primary: #221e19;
   --text-secondary: #534a3d;
   --text-muted: #665b4c;
+  --text-on-canvas: #221e19;
+  --text-on-canvas-muted: #534a3d;
   --accent-amber: #2e5339;
   --accent-amber-hover: #23402c;
   --accent-ink: #fbf8f1;
@@ -80,6 +88,144 @@ html[data-theme="light"] {
   --selection-fg: #1b3222;
   --scrollbar-thumb: rgba(68, 56, 40, 0.22);
   --scrollbar-thumb-hover: rgba(68, 56, 40, 0.38);
+  color-scheme: light;
+}
+
+/* Theme 3: Slip Box — Deep forest felt desk + manila folder tabs + ruled cream index cards */
+html[data-theme="slipbox"] {
+  --bg-cinema: #174a3a;
+  --bg-header: rgba(17, 56, 44, 0.94);
+  --bg-bar: #f3ede0;
+  --bg-surface: #faf6ee;
+  --bg-input: #f2ebdc;
+  --bg-elevated: #eee6d6;
+  --bg-hover: #e5dbc7;
+  --border-subtle: rgba(23, 23, 21, 0.14);
+  --border-strong: rgba(23, 23, 21, 0.28);
+  --header-border: rgba(250, 246, 238, 0.16);
+  --text-primary: #171715;
+  --text-secondary: #4e4940;
+  --text-muted: #6c655a;
+  --text-on-canvas: #faf6ee;
+  --text-on-canvas-muted: #c2ddd2;
+  --accent-amber: #111110;
+  --accent-amber-hover: #2a2a26;
+  --accent-ink: #faf6ee;
+  --accent-soft: rgba(185, 52, 52, 0.12);
+  --accent-border: rgba(185, 52, 52, 0.42);
+  --sync-green: #1f7a4c;
+  --sync-green-text: #165e39;
+  --sync-warn: #b67113;
+  --sync-warn-text: #854d0e;
+  --sync-error: #b93434;
+  --sync-error-text: #991b1b;
+  --track-rail: rgba(23, 23, 21, 0.16);
+  --track-buffered: rgba(23, 23, 21, 0.28);
+  --vol-fill: #174a3a;
+  --font-sans: "Courier Prime", "JetBrains Mono", ui-monospace, monospace;
+  --font-display: "Courier Prime", "JetBrains Mono", ui-monospace, monospace;
+  --font-mono: "JetBrains Mono", "Courier Prime", ui-monospace, monospace;
+  --radius-card: 2px;
+  --radius-control: 3px;
+  --radius-cta: 2px;
+  --shadow-card: 0 18px 36px -14px rgba(5, 22, 16, 0.48), 0 3px 10px rgba(5, 22, 16, 0.22);
+  --shadow-card-hover: 0 24px 44px -12px rgba(5, 22, 16, 0.56), 0 6px 14px rgba(5, 22, 16, 0.28);
+  --selection-bg: rgba(230, 190, 96, 0.45);
+  --selection-fg: #121210;
+  --scrollbar-thumb: rgba(250, 246, 238, 0.28);
+  --scrollbar-thumb-hover: rgba(250, 246, 238, 0.45);
+  color-scheme: light;
+}
+
+/* Theme 4: Ochre Roots — Golden ochre canvas + classic ink serif + growing organic dendrites */
+html[data-theme="dendrite"] {
+  --bg-cinema: #da961b;
+  --bg-header: rgba(218, 150, 27, 0.94);
+  --bg-bar: #cf8c15;
+  --bg-surface: #e6aa34;
+  --bg-input: #f0be59;
+  --bg-elevated: #d28e16;
+  --bg-hover: #c58210;
+  --border-subtle: rgba(18, 14, 7, 0.18);
+  --border-strong: rgba(18, 14, 7, 0.42);
+  --header-border: rgba(18, 14, 7, 0.18);
+  --text-primary: #120e07;
+  --text-secondary: #2e220c;
+  --text-muted: #4a3714;
+  --text-on-canvas: #120e07;
+  --text-on-canvas-muted: #33250c;
+  --accent-amber: #120e07;
+  --accent-amber-hover: #292011;
+  --accent-ink: #e7aa34;
+  --accent-soft: rgba(18, 14, 7, 0.11);
+  --accent-border: rgba(18, 14, 7, 0.45);
+  --sync-green: #175c34;
+  --sync-green-text: #0f4425;
+  --sync-warn: #6e3d05;
+  --sync-warn-text: #4d2902;
+  --sync-error: #8f1d1d;
+  --sync-error-text: #6b1111;
+  --track-rail: rgba(18, 14, 7, 0.22);
+  --track-buffered: rgba(18, 14, 7, 0.36);
+  --vol-fill: #120e07;
+  --font-sans: "EB Garamond", Georgia, "Times New Roman", serif;
+  --font-display: "EB Garamond", Georgia, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-card: 2px;
+  --radius-control: 2px;
+  --radius-cta: 2px;
+  --shadow-card: none;
+  --shadow-card-hover: 0 12px 26px -14px rgba(18, 14, 7, 0.35);
+  --selection-bg: rgba(18, 14, 7, 0.85);
+  --selection-fg: #f0bc4d;
+  --scrollbar-thumb: rgba(18, 14, 7, 0.3);
+  --scrollbar-thumb-hover: rgba(18, 14, 7, 0.5);
+  color-scheme: light;
+}
+
+/* Theme 5: Transit Map — Pure Swiss white + bold grotesque + animated colored metro lines */
+html[data-theme="transit"] {
+  --bg-cinema: #ffffff;
+  --bg-header: rgba(255, 255, 255, 0.95);
+  --bg-bar: #f5f5f7;
+  --bg-surface: #ffffff;
+  --bg-input: #f5f5f7;
+  --bg-elevated: #f3f4f6;
+  --bg-hover: #e7e9ee;
+  --border-subtle: rgba(11, 11, 13, 0.12);
+  --border-strong: rgba(11, 11, 13, 0.30);
+  --header-border: rgba(11, 11, 13, 0.10);
+  --text-primary: #0b0b0d;
+  --text-secondary: #4a4a55;
+  --text-muted: #666674;
+  --text-on-canvas: #0b0b0d;
+  --text-on-canvas-muted: #52525e;
+  --accent-amber: #0b0b0d;
+  --accent-amber-hover: #25252d;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(11, 11, 13, 0.08);
+  --accent-border: rgba(11, 11, 13, 0.35);
+  --sync-green: #1c8c4c;
+  --sync-green-text: #156d3a;
+  --sync-warn: #d97706;
+  --sync-warn-text: #92400e;
+  --sync-error: #dc2626;
+  --sync-error-text: #991b1b;
+  --track-rail: rgba(11, 11, 13, 0.15);
+  --track-buffered: rgba(11, 11, 13, 0.28);
+  --vol-fill: #0b0b0d;
+  --font-sans: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-card: 12px;
+  --radius-control: 9999px;
+  --radius-cta: 8px;
+  --shadow-card: 0 2px 10px rgba(11, 11, 13, 0.04);
+  --shadow-card-hover: 0 14px 28px -12px rgba(11, 11, 13, 0.16);
+  --selection-bg: rgba(29, 104, 216, 0.18);
+  --selection-fg: #0b0b0d;
+  --scrollbar-thumb: rgba(11, 11, 13, 0.2);
+  --scrollbar-thumb-hover: rgba(11, 11, 13, 0.4);
   color-scheme: light;
 }
 
@@ -151,7 +297,9 @@ html[data-theme="light"] .font-display-world {
     background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-html[data-theme="light"] .world-card-interactive:hover {
+html[data-theme="light"] .world-card-interactive:hover,
+html[data-theme="transit"] .world-card-interactive:hover,
+html[data-theme="slipbox"] .world-card-interactive:hover {
   box-shadow: var(--shadow-card-hover);
   transform: translateY(-2px);
 }
@@ -164,7 +312,7 @@ html[data-theme="light"] .world-card-interactive:hover {
   border-radius: var(--radius-control);
 }
 
-/* Seamless radial botanical blend masks for Light Mode only (paper turns transparent under multiply) */
+/* Seamless radial botanical blend masks for Light Mode only */
 .botanical-canopy-mask {
   mix-blend-mode: multiply;
   filter: brightness(1.08) contrast(1.08);
@@ -177,6 +325,139 @@ html[data-theme="light"] .world-card-interactive:hover {
   filter: brightness(1.08) contrast(1.08);
   -webkit-mask-image: radial-gradient(ellipse 82% 82% at 14% 88%, rgba(0, 0, 0, 0.95) 15%, rgba(0, 0, 0, 0) 72%);
   mask-image: radial-gradient(ellipse 82% 82% at 14% 88%, rgba(0, 0, 0, 0.95) 15%, rgba(0, 0, 0, 0) 72%);
+}
+
+/* Slip Box: Authentic ruled index card paper + manila folder tabs + flying card choreography */
+.slipbox-ruled-card {
+  background-color: #faf6ee;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 27px,
+    rgba(164, 192, 222, 0.44) 27px,
+    rgba(164, 192, 222, 0.44) 28px
+  );
+  background-position: 0 24px;
+  border: 1px solid rgba(24, 22, 18, 0.14);
+  border-radius: 2px;
+  box-shadow: 0 22px 44px -14px rgba(5, 22, 16, 0.54), 0 4px 12px rgba(5, 22, 16, 0.24);
+}
+
+.slipbox-manila-tab {
+  border-radius: 7px 7px 0 0;
+  border: 1px solid rgba(72, 52, 12, 0.22);
+  border-bottom: none;
+}
+
+@keyframes slipbox-main-settle {
+  from {
+    opacity: 0.55;
+    transform: translate3d(-18px, 14px, 0) rotate(-2deg);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(-0.65deg);
+  }
+}
+
+@keyframes slipbox-fly-deal-1 {
+  0% {
+    opacity: 0;
+    transform: translate3d(52px, -24px, 0) rotate(8deg) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(2deg) scale(1);
+  }
+}
+
+@keyframes slipbox-fly-deal-2 {
+  0% {
+    opacity: 0;
+    transform: translate3d(64px, 18px, 0) rotate(-7deg) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(-1.7deg) scale(1);
+  }
+}
+
+@keyframes slipbox-fly-deal-3 {
+  0% {
+    opacity: 0;
+    transform: translate3d(48px, 44px, 0) rotate(7deg) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(1.4deg) scale(1);
+  }
+}
+
+.slipbox-main-enter {
+  animation: slipbox-main-settle 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.slipbox-fly-1 {
+  animation: slipbox-fly-deal-1 420ms cubic-bezier(0.22, 1.12, 0.36, 1) 20ms both;
+}
+
+.slipbox-fly-2 {
+  animation: slipbox-fly-deal-2 450ms cubic-bezier(0.22, 1.12, 0.36, 1) 100ms both;
+}
+
+.slipbox-fly-3 {
+  animation: slipbox-fly-deal-3 480ms cubic-bezier(0.22, 1.12, 0.36, 1) 180ms both;
+}
+
+/* Transit Map: Animated metro track drawing + station arrival + radar ring */
+@keyframes transit-stroke-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes transit-node-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes transit-ring-pulse {
+  0% {
+    stroke-opacity: 0.75;
+    transform: scale(0.88);
+  }
+  70% {
+    stroke-opacity: 0.12;
+    transform: scale(1.22);
+  }
+  100% {
+    stroke-opacity: 0;
+    transform: scale(1.28);
+  }
+}
+
+.transit-line-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: transit-stroke-draw 780ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.transit-node-pop {
+  opacity: 0;
+  animation: transit-node-appear 260ms ease-out forwards;
+}
+
+.transit-active-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: transit-ring-pulse 2.2s ease-out infinite;
 }
 
 @keyframes drawer-slide-in {

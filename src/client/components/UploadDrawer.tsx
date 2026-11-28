@@ -231,7 +231,7 @@ export function UploadDrawer({
         </div>
 
         <div className="border-b border-[var(--border-subtle)] px-5 py-3">
-          <div className="grid grid-cols-3 gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-cinema)] p-1">
+          <div className="grid grid-cols-3 gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] p-1">
             {[
               { id: "upload" as const, label: "Upload File", icon: Upload },
               { id: "url" as const, label: "Direct URL", icon: Link2 },
@@ -275,7 +275,7 @@ export function UploadDrawer({
                   className={`flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed px-4 py-6 text-center transition-colors ${
                     isDragging
                       ? "border-[var(--accent-amber)] bg-[var(--accent-amber)]/10"
-                      : "border-[var(--border-strong)] bg-[var(--bg-cinema)] hover:border-[var(--text-secondary)]"
+                      : "border-[var(--border-strong)] bg-[var(--bg-input)] hover:border-[var(--text-secondary)]"
                   }`}
                 >
                   <input
@@ -349,7 +349,7 @@ export function UploadDrawer({
                     value={directUrl}
                     onChange={(e) => setDirectUrl(e.target.value)}
                     placeholder="https://example.com/movie.mp4"
-                    className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-cinema)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
+                    className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -362,14 +362,14 @@ export function UploadDrawer({
                     value={posterUrlInput}
                     onChange={(e) => setPosterUrlInput(e.target.value)}
                     placeholder="https://example.com/poster.jpg"
-                    className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-cinema)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
+                    className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
                   />
                 </div>
               </div>
             )}
 
             {tab === "local-sync" && (
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-cinema)] p-3.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3.5 text-xs leading-relaxed text-[var(--text-secondary)]">
                 <p className="font-semibold text-[var(--text-primary)]">Zero-upload 4K watch party</p>
                 <p className="mt-1">
                   If you and your friends already have the same yt-dlp WebM or MP4 file locally,
@@ -380,7 +380,7 @@ export function UploadDrawer({
             )}
 
             {/* Optional Custom Cover Art Picker */}
-            <div className="flex items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-cinema)] px-3 py-2.5">
+            <div className="flex items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-[var(--text-primary)]">Cover Image</p>
                 <p className="truncate text-[11px] text-[var(--text-muted)]">
@@ -419,7 +419,7 @@ export function UploadDrawer({
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Dilruba Dilnasheen · Official Video"
                 maxLength={120}
-                className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-cinema)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
+                className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
               />
             </div>
 
@@ -432,7 +432,7 @@ export function UploadDrawer({
                   id="video-cat-select"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-cinema)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-amber)] focus:outline-none"
+                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-sm text-[var(--text-primary)] focus:border-[var(--accent-amber)] focus:outline-none"
                 >
                   <option value="Movie">Movie</option>
                   <option value="Series">Series Episode</option>
@@ -446,7 +446,7 @@ export function UploadDrawer({
                 <label className="block text-xs font-semibold text-[var(--text-secondary)]">
                   Added By
                 </label>
-                <div className="flex h-[38px] items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-cinema)] px-3 text-sm text-[var(--text-secondary)]">
+                <div className="flex h-[38px] items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 text-sm text-[var(--text-secondary)]">
                   <span className="truncate">{uploaderName}</span>
                 </div>
               </div>
@@ -463,7 +463,7 @@ export function UploadDrawer({
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Audio track notes, episode info, or watch night details"
                 maxLength={350}
-                className="w-full resize-none rounded-md border border-[var(--border-subtle)] bg-[var(--bg-cinema)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
+                className="w-full resize-none rounded-md border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
               />
             </div>
 

@@ -20,9 +20,12 @@ import {
   type ActiveRoomSummary,
 } from "../lib/api";
 import { formatFileSize, formatRelativeTime, formatTimecode } from "../lib/format";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, type AppTheme } from "../context/ThemeContext";
 import { TopBar } from "../components/TopBar";
 import { UploadDrawer } from "../components/UploadDrawer";
+import { SlipBoxSpotlight } from "../components/themes/SlipBoxSpotlight";
+import { DendriteRootsStage } from "../components/themes/DendriteRootsStage";
+import { TransitMapStage } from "../components/themes/TransitMapStage";
 
 interface LibraryPageProps {
   hasClerk: boolean;
@@ -31,6 +34,8 @@ interface LibraryPageProps {
 }
 
 type FilterKey = "all" | "yours" | "samples";
+
+const TRANSIT_STRIPE_COLORS = ["#f26b21", "#1d68d8", "#d61f84", "#1c8c4c"];
 
 function sourceBadgeLabel(v: VideoItem): string {
   if (v.source_type === "local-upload") return "Uploaded Video";
@@ -48,22 +53,22 @@ function formatHostLabel(hostName: string): string {
 }
 
 /**
- * Keyboard-operable cinema library card.
- * Dark mode keeps the crisp screening-booth frame; Light mode shifts into a warm
- * linen-matted botanical salon card with soft curves and organic elevation.
+ * Keyboard-operable cinema library card adapting cleanly to all 5 UI themes.
  */
 function LibraryCard({
   video,
+  index,
   isSelected,
-  isLight,
+  theme,
   starting,
   onSelect,
   onHost,
   onDelete,
 }: {
   video: VideoItem;
+  index: number;
   isSelected: boolean;
-  isLight: boolean;
+  theme: AppTheme;
   starting: boolean;
   onSelect: () => void;
   onHost: () => void;
@@ -72,6 +77,12 @@ function LibraryCard({
   const [previewActive, setPreviewActive] = useState(false);
   const hoverTimerRef = useRef<number | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  const isLight = theme === "light";
+  const isSlipBox = theme === "slipbox";
+  const isDendrite = theme === "dendrite";
+  const isTransit = theme === "transit";
+  const stripeColor = TRANSIT_STRIPE_COLORS[index % TRANSIT_STRIPE_COLORS.length];
 
   const canHoverPreview =
     video.source_type !== "local-sync" &&
@@ -117,16 +128,56 @@ function LibraryCard({
       }}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
-      className={`world-card world-card-interactive group flex flex-col overflow-hidden border bg-[var(--bg-surface)] cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent-amber)] ${
-        isSelected
-          ? "border-[var(--accent-amber)]"
-          : "border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
+      className={`world-card world-card-interactive group flex flex-col overflow-hidden border cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent-amber)] ${
+        isSlipBox
+          ? `slipbox-ruled-card ${
+              isSelected
+                ? "ring-2 ring-[#e6be60] -translate-y-0.5"
+                : "hover:ring-1 hover:ring-[#e6be60]/60"
+            }`
+          : isDendrite
+            ? `bg-[#e6aa34] ${
+                isSelected
+                  ? "border-[#120e07] ring-1 ring-[#120e07]"
+                  : "border-[#120e07]/28 hover:border-[#120e07]"
+              }`
+            : `bg-[var(--bg-surface)] ${
+                isSelected
+                  ? "border-[var(--accent-amber)]"
+                  : "border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
+              }`
       }`}
     >
-      <div className={isLight ? "p-2.5 pb-0" : ""}>
+      {/* Transit Map colored subway line top bar */}
+      {isTransit && (
         <div
-          className={`relative aspect-video w-full overflow-hidden bg-[var(--bg-cinema)] ${
-            isLight ? "rounded-[15px]" : ""
+          className="h-1.5 w-full"
+          style={{ backgroundColor: stripeColor }}
+        />
+      )}
+
+      {/* Slip Box catalog header above crimson margin line */}
+      {isSlipBox && (
+        <div className="flex items-center justify-between border-b border-[#c83c3c]/85 px-3.5 py-1.5 text-[11px]">
+          <span className="font-bold text-[#b93434]">
+            {String(index + 1).padStart(2, "0")} · {video.category}
+          </span>
+          <span className="text-[10px] text-[#6c655a]">
+            {sourceBadgeLabel(video)}
+          </span>
+        </div>
+      )}
+
+      <div className={isLight ? "p-2.5 pb-0" : isSlipBox ? "p-3 pb-0" : ""}>
+        <div
+          className={`relative aspect-video w-full overflow-hidden bg-[#0c0d10] ${
+            isLight
+              ? "rounded-[15px]"
+              : isSlipBox
+                ? "border border-[#171715]/15"
+                : isDendrite
+                  ? "border-b border-[#120e07]/20"
+                  : ""
           }`}
         >
           {video.poster_url ? (
@@ -166,20 +217,28 @@ function LibraryCard({
 
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090a0d]/70 via-transparent to-transparent" />
 
-          <span
-            className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-sm ${
-              isLight
-                ? "rounded-full bg-[#fbf8f1]/92 text-[#221e19] border border-[#221e19]/10"
-                : "rounded border border-white/10 bg-[#090a0d]/85 text-[#f3f4f6]"
-            }`}
-          >
-            {previewActive ? "Previewing" : sourceBadgeLabel(video)}
-          </span>
+          {!isSlipBox && (
+            <span
+              className={`absolute top-2.5 left-2.5 px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-sm ${
+                isLight
+                  ? "rounded-full bg-[#fbf8f1]/92 text-[#221e19] border border-[#221e19]/10"
+                  : isTransit
+                    ? "rounded-full bg-white/95 text-[#0b0b0d] border border-[#0b0b0d]/15"
+                    : isDendrite
+                      ? "bg-[#120e07]/90 text-[#e7aa34]"
+                      : "rounded border border-white/10 bg-[#090a0d]/85 text-[#f3f4f6]"
+              }`}
+            >
+              {previewActive ? "Previewing" : sourceBadgeLabel(video)}
+            </span>
+          )}
 
           {video.duration_sec > 0 && (
             <span
               className={`font-mono-tabular absolute right-2.5 bottom-2 px-2 py-0.5 text-[11px] text-[#f3f4f6] ${
-                isLight ? "rounded-full bg-[#221e19]/80" : "rounded bg-[#090a0d]/85"
+                isLight || isTransit
+                  ? "rounded-full bg-[#111113]/85"
+                  : "rounded bg-[#090a0d]/85"
               }`}
             >
               {formatTimecode(video.duration_sec)}
@@ -192,7 +251,11 @@ function LibraryCard({
         <div>
           <h3
             className={`font-display-world truncate font-bold text-[var(--text-primary)] ${
-              isLight ? "text-[16px] leading-snug" : "text-sm"
+              isLight
+                ? "text-[16px] leading-snug"
+                : isDendrite
+                  ? "text-[18px] font-semibold leading-snug"
+                  : "text-sm"
             }`}
           >
             {video.title}
@@ -210,7 +273,11 @@ function LibraryCard({
               e.stopPropagation();
               onHost();
             }}
-            className="world-cta inline-flex h-7 items-center gap-1.5 bg-[var(--bg-elevated)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-amber)] hover:text-[var(--accent-ink)] cursor-pointer disabled:opacity-50"
+            className={`world-cta inline-flex h-7 items-center gap-1.5 px-3 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+              isSlipBox || isDendrite
+                ? "bg-[#120e07] text-[var(--accent-ink)] hover:opacity-85"
+                : "bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--accent-amber)] hover:text-[var(--accent-ink)]"
+            }`}
           >
             <Play className="h-3 w-3 fill-current" />
             <span>{starting ? "Opening…" : "Host Room"}</span>
@@ -237,7 +304,7 @@ function LibraryCard({
 
 export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: LibraryPageProps) {
   const navigate = useNavigate();
-  const { isLight } = useTheme();
+  const { theme, isLight } = useTheme();
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [rooms, setRooms] = useState<ActiveRoomSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
@@ -246,6 +313,10 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
   const [startingId, setStartingId] = useState<string | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [error, setError] = useState("");
+
+  const isSlipBox = theme === "slipbox";
+  const isDendrite = theme === "dendrite";
+  const isTransit = theme === "transit";
 
   useEffect(() => {
     let active = true;
@@ -322,13 +393,18 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
               backgroundImage:
                 "radial-gradient(ellipse 75% 45% at 88% 0%, rgba(181, 101, 52, 0.08), transparent 65%), radial-gradient(ellipse 65% 40% at 8% 12%, rgba(46, 83, 57, 0.07), transparent 60%)",
             }
-          : undefined
+          : isSlipBox
+            ? {
+                backgroundImage:
+                  "radial-gradient(ellipse 90% 60% at 50% 0%, rgba(255, 255, 255, 0.05), transparent 70%)",
+              }
+            : undefined
       }
     >
       <TopBar onOpenUpload={() => setUploadOpen(true)} hasClerk={hasClerk} />
 
       <main className="relative mx-auto max-w-[1400px] px-3 pb-16 pt-4 sm:px-6 sm:pt-7">
-        {/* Sunlit botanical foliage accent framing the top-right margin in Light Mode only */}
+        {/* Sunlit botanical foliage accent framing the top-right margin in Botanical Beige Light Mode only */}
         {isLight && (
           <img
             src="/art/botanical-olive.jpg"
@@ -344,142 +420,224 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
         {error && (
           <div
             role="alert"
-            className="world-card relative z-10 mb-4 border border-[var(--sync-error)]/40 bg-[var(--sync-error)]/10 px-4 py-3 text-xs text-[var(--sync-error-text)]"
+            className="world-card relative z-10 mb-4 border border-[var(--sync-error)]/40 bg-[var(--bg-surface)] px-4 py-3 text-xs text-[var(--sync-error-text)]"
           >
             {error}
           </div>
         )}
 
-        {/* Featured Spotlight — Dark Reference Monitor OR Sunlit Botanical Salon */}
+        {/* Featured Spotlight — Adapts completely to the active UI world */}
         {loading ? (
-          <div className="world-card h-[260px] w-full animate-pulse border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
+          <div className="world-card h-[280px] w-full animate-pulse border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
         ) : selectedVideo ? (
-          <section className="world-card relative z-10 overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-            {isLight && (
-              <img
-                src="/art/botanical-ivy.jpg"
-                alt=""
-                aria-hidden="true"
-                onError={(e) => {
-                  e.currentTarget.style.display = "none";
-                }}
-                className="botanical-sprig-mask pointer-events-none absolute -bottom-6 -left-6 z-0 h-56 w-56 object-cover opacity-22 select-none"
-              />
-            )}
+          isSlipBox ? (
+            <SlipBoxSpotlight
+              videos={videos}
+              selectedVideo={selectedVideo}
+              filter={filter}
+              startingId={startingId}
+              onSelectVideo={setSelectedId}
+              onFilterChange={setFilter}
+              onStartRoom={(v) => void handleStartRoom(v)}
+              sourceBadgeLabel={sourceBadgeLabel}
+            />
+          ) : isDendrite ? (
+            <DendriteRootsStage
+              videos={videos}
+              selectedVideo={selectedVideo}
+              filter={filter}
+              startingId={startingId}
+              onSelectVideo={setSelectedId}
+              onFilterChange={setFilter}
+              onStartRoom={(v) => void handleStartRoom(v)}
+              sourceBadgeLabel={sourceBadgeLabel}
+            />
+          ) : isTransit ? (
+            <TransitMapStage
+              videos={videos}
+              selectedVideo={selectedVideo}
+              startingId={startingId}
+              onSelectVideo={setSelectedId}
+              onStartRoom={(v) => void handleStartRoom(v)}
+              sourceBadgeLabel={sourceBadgeLabel}
+            />
+          ) : (
+            /* Untouched Dark Cinema & Botanical Beige Hero */
+            <section className="world-card relative z-10 overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              {isLight && (
+                <img
+                  src="/art/botanical-ivy.jpg"
+                  alt=""
+                  aria-hidden="true"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
+                  className="botanical-sprig-mask pointer-events-none absolute -bottom-6 -left-6 z-0 h-56 w-56 object-cover opacity-22 select-none"
+                />
+              )}
 
-            <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12">
-              {/* Left Control & Reel Spec Bay */}
-              <div
-                className={`flex flex-col justify-between gap-4 lg:col-span-6 ${
-                  isLight ? "p-5 sm:p-7 lg:p-9" : "p-4 sm:p-6 lg:p-7"
-                }`}
-              >
-                <div className="space-y-3">
-                  <h1
-                    className={`font-display-world tracking-[-0.025em] text-[var(--text-primary)] ${
-                      isLight
-                        ? "text-2xl font-semibold leading-[1.12] sm:text-4xl"
-                        : "text-xl font-extrabold sm:text-3xl"
-                    }`}
-                  >
-                    {selectedVideo.title}
-                  </h1>
-
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--text-secondary)]">
-                    <span
-                      className={`border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-0.5 font-semibold text-[var(--text-primary)] ${
-                        isLight ? "rounded-full" : "rounded"
+              <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12">
+                <div
+                  className={`flex flex-col justify-between gap-4 lg:col-span-6 ${
+                    isLight ? "p-5 sm:p-7 lg:p-9" : "p-4 sm:p-6 lg:p-7"
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <h1
+                      className={`font-display-world tracking-[-0.025em] text-[var(--text-primary)] ${
+                        isLight
+                          ? "text-2xl font-semibold leading-[1.12] sm:text-4xl"
+                          : "text-xl font-extrabold sm:text-3xl"
                       }`}
                     >
-                      {sourceBadgeLabel(selectedVideo)}
-                    </span>
-                    <span>{selectedVideo.category}</span>
-                    {selectedVideo.duration_sec > 0 && (
-                      <span className="font-mono-tabular inline-flex items-center gap-1 text-[var(--text-primary)]">
-                        <Clock className="h-3 w-3 text-[var(--text-secondary)]" />
-                        {formatTimecode(selectedVideo.duration_sec)}
+                      {selectedVideo.title}
+                    </h1>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--text-secondary)]">
+                      <span
+                        className={`border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-0.5 font-semibold text-[var(--text-primary)] ${
+                          isLight ? "rounded-full" : "rounded"
+                        }`}
+                      >
+                        {sourceBadgeLabel(selectedVideo)}
                       </span>
-                    )}
-                    {selectedVideo.file_size_bytes > 0 && (
-                      <span className="font-mono-tabular">
-                        {formatFileSize(selectedVideo.file_size_bytes)}
-                      </span>
+                      <span>{selectedVideo.category}</span>
+                      {selectedVideo.duration_sec > 0 && (
+                        <span className="font-mono-tabular inline-flex items-center gap-1 text-[var(--text-primary)]">
+                          <Clock className="h-3 w-3 text-[var(--text-secondary)]" />
+                          {formatTimecode(selectedVideo.duration_sec)}
+                        </span>
+                      )}
+                      {selectedVideo.file_size_bytes > 0 && (
+                        <span className="font-mono-tabular">
+                          {formatFileSize(selectedVideo.file_size_bytes)}
+                        </span>
+                      )}
+                    </div>
+
+                    {selectedVideo.description && (
+                      <p className="max-w-[58ch] text-sm leading-relaxed text-[var(--text-secondary)]">
+                        {selectedVideo.description}
+                      </p>
                     )}
                   </div>
 
-                  {selectedVideo.description && (
-                    <p className="max-w-[58ch] text-sm leading-relaxed text-[var(--text-secondary)]">
-                      {selectedVideo.description}
-                    </p>
-                  )}
+                  <div className="flex items-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      data-primary-cta="true"
+                      disabled={startingId !== null}
+                      onClick={() => void handleStartRoom(selectedVideo)}
+                      className="world-cta inline-flex h-10 items-center gap-2 bg-[var(--accent-amber)] px-6 text-sm font-bold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-amber-hover)] cursor-pointer disabled:opacity-50"
+                    >
+                      <Play className="h-4 w-4 fill-current" />
+                      <span>
+                        {startingId === selectedVideo.id
+                          ? "Opening Screening Room…"
+                          : "Start Screening Room"}
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-3 pt-1">
-                  <button
-                    type="button"
-                    data-primary-cta="true"
-                    disabled={startingId !== null}
-                    onClick={() => void handleStartRoom(selectedVideo)}
-                    className="world-cta inline-flex h-10 items-center gap-2 bg-[var(--accent-amber)] px-6 text-sm font-bold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-amber-hover)] cursor-pointer disabled:opacity-50"
-                  >
-                    <Play className="h-4 w-4 fill-current" />
-                    <span>
-                      {startingId === selectedVideo.id
-                        ? "Opening Screening Room…"
-                        : "Start Screening Room"}
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Right Unobscured Full-Luminance Film Frame (Mat-Framed in Light Mode) */}
-              <div
-                className={
-                  isLight
-                    ? "order-first p-3 pb-0 sm:p-4 sm:pb-0 lg:order-last lg:col-span-6 lg:p-4"
-                    : "relative order-first aspect-[21/9] w-full overflow-hidden bg-black sm:aspect-video lg:order-last lg:col-span-6 lg:aspect-auto lg:min-h-[268px] lg:border-l lg:border-[var(--border-subtle)]"
-                }
-              >
                 <div
                   className={
                     isLight
-                      ? "relative aspect-[21/9] w-full overflow-hidden rounded-[16px] bg-black sm:aspect-video lg:h-full lg:min-h-[264px] lg:aspect-auto"
-                      : "h-full w-full"
+                      ? "order-first p-3 pb-0 sm:p-4 sm:pb-0 lg:order-last lg:col-span-6 lg:p-4"
+                      : "relative order-first aspect-[21/9] w-full overflow-hidden bg-black sm:aspect-video lg:order-last lg:col-span-6 lg:aspect-auto lg:min-h-[268px] lg:border-l lg:border-[var(--border-subtle)]"
                   }
                 >
-                  {selectedVideo.poster_url ? (
-                    <img
-                      key={selectedVideo.id}
-                      src={selectedVideo.poster_url}
-                      alt={selectedVideo.title}
-                      className="animate-spotlight-swap h-full w-full object-cover object-center"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-[var(--text-muted)]">
-                      <FolderSync className="h-10 w-10" strokeWidth={1.4} />
-                    </div>
-                  )}
+                  <div
+                    className={
+                      isLight
+                        ? "relative aspect-[21/9] w-full overflow-hidden rounded-[16px] bg-black sm:aspect-video lg:h-full lg:min-h-[264px] lg:aspect-auto"
+                        : "h-full w-full"
+                    }
+                  >
+                    {selectedVideo.poster_url ? (
+                      <img
+                        key={selectedVideo.id}
+                        src={selectedVideo.poster_url}
+                        alt={selectedVideo.title}
+                        className="animate-spotlight-swap h-full w-full object-cover object-center"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-[var(--text-muted)]">
+                        <FolderSync className="h-10 w-10" strokeWidth={1.4} />
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          </section>
+            </section>
+          )
         ) : null}
 
-        {/* Screening Booths Rail */}
+        {/* Screening Booths Rail — styled to echo each theme's editorial rail / departure board */}
         {rooms.length > 0 && (
-          <section className="relative z-10 mt-5 sm:mt-6">
-            <div className="world-card overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-bar)] px-4 py-2.5">
-                <h2 className="font-display-world text-xs font-bold tracking-[-0.01em] text-[var(--text-primary)] sm:text-sm">
-                  Screening Booths
+          <section className="relative z-10 mt-6 sm:mt-8">
+            <div
+              className={`world-card overflow-hidden border ${
+                isDendrite
+                  ? "border-[#120e07] bg-[#0e0b07] text-[#e5a62b]"
+                  : isTransit
+                    ? "border-[#0b0b0d] bg-[#0b0b0d] text-white"
+                    : isSlipBox
+                      ? "slipbox-ruled-card"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+              }`}
+            >
+              <div
+                className={`flex items-center justify-between border-b px-4 py-2.5 ${
+                  isDendrite
+                    ? "border-[#e5a62b]/20 bg-[#0e0b07]"
+                    : isTransit
+                      ? "border-white/15 bg-[#0b0b0d]"
+                      : isSlipBox
+                        ? "border-[#c83c3c]/85 bg-transparent"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-bar)]"
+                }`}
+              >
+                <h2
+                  className={`font-display-world text-xs font-bold tracking-[-0.01em] sm:text-sm ${
+                    isDendrite
+                      ? "text-base font-normal text-[#e5a62b]"
+                      : isTransit
+                        ? "text-white"
+                        : isSlipBox
+                          ? "text-[#b93434]"
+                          : "text-[var(--text-primary)]"
+                  }`}
+                >
+                  {isTransit
+                    ? "Active Screening Departures"
+                    : isDendrite
+                      ? "Active Screening Booths"
+                      : "Screening Booths"}
                 </h2>
-                <span className="text-[11px] text-[var(--text-muted)]">
+                <span
+                  className={`text-[11px] ${
+                    isDendrite
+                      ? "italic text-[#e5a62b]/70"
+                      : isTransit
+                        ? "text-white/60"
+                        : "text-[var(--text-muted)]"
+                  }`}
+                >
                   Click any room to rejoin
                 </span>
               </div>
 
-              <div className="divide-y divide-[var(--border-subtle)]">
-                {rooms.slice(0, 2).map((rm) => {
+              <div
+                className={`divide-y ${
+                  isDendrite
+                    ? "divide-[#e5a62b]/15 bg-[#0e0b07]"
+                    : isTransit
+                      ? "divide-white/12 bg-[#0b0b0d]"
+                      : "divide-[var(--border-subtle)]"
+                }`}
+              >
+                {rooms.slice(0, 2).map((rm, idx) => {
                   const activeViewers = rm.participant_count || 0;
                   const isLive = activeViewers > 0;
                   return (
@@ -487,44 +645,103 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
                       key={rm.code}
                       type="button"
                       onClick={() => navigate(`/room/${rm.code}`)}
-                      className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--bg-elevated)] cursor-pointer sm:grid-cols-[auto_1fr_auto_auto_auto]"
+                      className={`grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 px-4 py-2.5 text-left transition-colors cursor-pointer sm:grid-cols-[auto_1fr_auto_auto_auto] ${
+                        isDendrite
+                          ? "hover:bg-[#1a140b]"
+                          : isTransit
+                            ? "hover:bg-white/8"
+                            : "hover:bg-[var(--bg-elevated)]"
+                      }`}
                     >
                       <span
-                        className={`font-mono-tabular inline-flex items-center border px-2.5 py-0.5 text-xs font-semibold tracking-[0.12em] ${
+                        className={`font-mono-tabular inline-flex items-center gap-1.5 border px-2.5 py-0.5 text-xs font-semibold tracking-[0.12em] ${
                           isLight
                             ? "rounded-full border-[#b56534]/30 bg-[#f4e6d8] text-[#924a20]"
-                            : "rounded border-[var(--border-strong)] bg-[var(--bg-cinema)] text-[var(--accent-amber)]"
+                            : isDendrite
+                              ? "border-[#e5a62b]/40 bg-[#e5a62b]/10 text-[#e5a62b]"
+                              : isTransit
+                                ? "rounded-full border-white/25 bg-white/10 text-white"
+                                : isSlipBox
+                                  ? "border-[#b93434]/40 bg-[#b93434]/10 text-[#b93434]"
+                                  : "rounded border-[var(--border-strong)] bg-[var(--bg-cinema)] text-[var(--accent-amber)]"
                         }`}
                       >
+                        {isTransit && (
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{
+                              backgroundColor:
+                                TRANSIT_STRIPE_COLORS[idx % TRANSIT_STRIPE_COLORS.length],
+                            }}
+                          />
+                        )}
                         {rm.code}
                       </span>
 
                       <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                        <p
+                          className={`truncate text-xs font-semibold ${
+                            isDendrite
+                              ? "text-sm font-normal text-[#f5d58b]"
+                              : isTransit
+                                ? "text-white"
+                                : "text-[var(--text-primary)]"
+                          }`}
+                        >
                           {rm.video_title || rm.title}
                         </p>
                       </div>
 
-                      <span className="hidden text-xs text-[var(--text-secondary)] sm:inline">
+                      <span
+                        className={`hidden text-xs sm:inline ${
+                          isDendrite
+                            ? "italic text-[#e5a62b]/75"
+                            : isTransit
+                              ? "text-white/65"
+                              : "text-[var(--text-secondary)]"
+                        }`}
+                      >
                         {formatHostLabel(rm.host_name)}
                       </span>
 
                       <span className="hidden items-center gap-1.5 text-xs sm:inline-flex">
                         <span
                           className={`h-1.5 w-1.5 rounded-full ${
-                            isLive ? "bg-[var(--sync-green)]" : "bg-[var(--text-muted)]"
+                            isLive
+                              ? "bg-[#22c55e]"
+                              : isDendrite
+                                ? "bg-[#e5a62b]/45"
+                                : isTransit
+                                  ? "bg-white/40"
+                                  : "bg-[var(--text-muted)]"
                           }`}
                         />
                         <span
                           className={`font-mono-tabular ${
-                            isLive ? "text-[var(--sync-green-text)]" : "text-[var(--text-muted)]"
+                            isLive
+                              ? isDendrite || isTransit
+                                ? "text-[#86efac]"
+                                : "text-[var(--sync-green-text)]"
+                              : isDendrite
+                                ? "text-[#e5a62b]/65"
+                                : isTransit
+                                  ? "text-white/60"
+                                  : "text-[var(--text-muted)]"
                           }`}
                         >
                           {isLive ? `${activeViewers} live` : formatRelativeTime(rm.created_at)}
                         </span>
                       </span>
 
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-amber)] sm:text-[var(--text-secondary)]">
+                      <span
+                        className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                          isDendrite
+                            ? "text-[#e5a62b]"
+                            : isTransit
+                              ? "text-white"
+                              : "text-[var(--accent-amber)] sm:text-[var(--text-secondary)]"
+                        }`}
+                      >
                         <span className="hidden sm:inline">Enter</span>
                         <ArrowRight className="h-3.5 w-3.5" />
                       </span>
@@ -537,20 +754,22 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
         )}
 
         {/* Screening Library Shelf */}
-        <section className="relative z-10 mt-7 sm:mt-9">
+        <section className="relative z-10 mt-8 sm:mt-10">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-baseline gap-2.5">
               <h2
-                className={`font-display-world font-bold tracking-[-0.015em] text-[var(--text-primary)] ${
-                  isLight ? "text-xl sm:text-2xl" : "text-lg"
+                className={`font-display-world font-bold tracking-[-0.015em] text-[var(--text-on-canvas)] ${
+                  isLight
+                    ? "text-xl sm:text-2xl"
+                    : isDendrite
+                      ? "text-2xl font-normal sm:text-3xl"
+                      : "text-lg"
                 }`}
               >
                 Screening Library
               </h2>
-              <span className="text-xs text-[var(--text-muted)]">
-                <span className="font-mono-tabular text-[var(--text-secondary)]">
-                  {filteredVideos.length}
-                </span>{" "}
+              <span className="text-xs text-[var(--text-on-canvas-muted)]">
+                <span className="font-mono-tabular">{filteredVideos.length}</span>{" "}
                 {filteredVideos.length === 1 ? "title" : "titles"}
               </span>
             </div>
@@ -600,12 +819,13 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 sm:gap-5">
-              {filteredVideos.map((v) => (
+              {filteredVideos.map((v, idx) => (
                 <LibraryCard
                   key={v.id}
                   video={v}
+                  index={idx}
                   isSelected={selectedVideo?.id === v.id}
-                  isLight={isLight}
+                  theme={theme}
                   starting={startingId === v.id}
                   onSelect={() => setSelectedId(v.id)}
                   onHost={() => void handleStartRoom(v)}

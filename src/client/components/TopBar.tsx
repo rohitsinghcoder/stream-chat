@@ -7,8 +7,9 @@ import {
   SignInButton,
   UserButton,
 } from "@clerk/react";
-import { ArrowRight, Film, Leaf, Moon, Sun, Upload } from "lucide-react";
+import { ArrowRight, Film, Leaf, Upload } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
+import { ThemeDropdown } from "./ThemeDropdown";
 
 interface TopBarProps {
   onOpenUpload?: () => void;
@@ -18,7 +19,11 @@ interface TopBarProps {
 export function TopBar({ onOpenUpload, hasClerk }: TopBarProps) {
   const [roomCode, setRoomCode] = useState("");
   const navigate = useNavigate();
-  const { isLight, toggleTheme } = useTheme();
+  const { theme, isLight } = useTheme();
+
+  const isSlipBox = theme === "slipbox";
+  const isDendrite = theme === "dendrite";
+  const isTransit = theme === "transit";
 
   const handleJoin = (e: FormEvent) => {
     e.preventDefault();
@@ -31,49 +36,48 @@ export function TopBar({ onOpenUpload, hasClerk }: TopBarProps) {
   const canJoin = roomCode.trim().length > 0;
 
   return (
-    <header className="sticky top-0 z-30 h-14 border-b border-[var(--border-subtle)] bg-[var(--bg-header)] backdrop-blur-md">
+    <header className="sticky top-0 z-30 h-14 border-b border-[var(--header-border)] bg-[var(--bg-header)] backdrop-blur-md">
       <div className="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
         <Link
           to="/"
-          className="flex shrink-0 items-center gap-2 text-[var(--text-primary)] transition-opacity hover:opacity-90"
+          className="flex shrink-0 items-center gap-2 text-[var(--text-on-canvas)] transition-opacity hover:opacity-90"
         >
+          {isTransit ? (
+            <span
+              aria-hidden="true"
+              className="h-5 w-5 shrink-0 rounded-full border-[3.5px] border-[#0b0b0d]"
+            />
+          ) : isDendrite ? null : isSlipBox ? null : (
+            <span
+              className={`flex h-7 w-7 shrink-0 items-center justify-center bg-[var(--accent-amber)] text-[var(--accent-ink)] ${
+                isLight ? "rounded-full" : "rounded-md"
+              }`}
+            >
+              {isLight ? (
+                <Leaf className="h-3.5 w-3.5" strokeWidth={2.2} />
+              ) : (
+                <Film className="h-4 w-4" strokeWidth={2.2} />
+              )}
+            </span>
+          )}
           <span
-            className={`flex h-7 w-7 shrink-0 items-center justify-center bg-[var(--accent-amber)] text-[var(--accent-ink)] ${
-              isLight ? "rounded-full" : "rounded-md"
+            className={`font-display-world whitespace-nowrap tracking-[-0.02em] ${
+              isDendrite
+                ? "text-xl italic font-medium sm:text-2xl"
+                : isSlipBox
+                  ? "text-base font-bold tracking-[0.02em] sm:text-lg"
+                  : isTransit
+                    ? "text-base font-extrabold tracking-[-0.03em] sm:text-lg"
+                    : "text-base font-bold sm:text-[17px]"
             }`}
           >
-            {isLight ? (
-              <Leaf className="h-3.5 w-3.5" strokeWidth={2.2} />
-            ) : (
-              <Film className="h-4 w-4" strokeWidth={2.2} />
-            )}
-          </span>
-          <span className="font-display-world whitespace-nowrap text-base font-bold tracking-[-0.02em] sm:text-[17px]">
             Stream Chat
           </span>
         </Link>
 
         <div className="flex items-center gap-1.5 sm:gap-2.5">
-          {/* Theme Switcher: Dark Booth <-> Botanical Beige Light */}
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isLight ? "Switch to dark cinema mode" : "Switch to botanical light mode"}
-            title={isLight ? "Switch to Dark Cinema" : "Switch to Botanical Light"}
-            className="world-control inline-flex h-8 shrink-0 items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--text-primary)] cursor-pointer"
-          >
-            {isLight ? (
-              <>
-                <Moon className="h-3.5 w-3.5 text-[var(--accent-amber)]" strokeWidth={2} />
-                <span className="hidden md:inline">Dark</span>
-              </>
-            ) : (
-              <>
-                <Sun className="h-3.5 w-3.5 text-[var(--accent-amber)]" strokeWidth={2} />
-                <span className="hidden md:inline">Light</span>
-              </>
-            )}
-          </button>
+          {/* 5-Theme Interface Style Dropdown */}
+          <ThemeDropdown />
 
           <form onSubmit={handleJoin} className="flex items-center">
             <div className="world-control flex items-center overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)] transition-colors focus-within:border-[var(--accent-amber)]">
@@ -107,7 +111,11 @@ export function TopBar({ onOpenUpload, hasClerk }: TopBarProps) {
               type="button"
               onClick={onOpenUpload}
               aria-label="Add video to library"
-              className="world-control inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)] cursor-pointer sm:px-3.5"
+              className={`world-control inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap border px-2.5 text-xs font-semibold transition-colors cursor-pointer sm:px-3.5 ${
+                isSlipBox
+                  ? "border-transparent bg-[#faf6ee] text-[#171715] shadow-xs hover:bg-[#efe7d7]"
+                  : "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)]"
+              }`}
             >
               <Upload className="h-3.5 w-3.5" strokeWidth={2} />
               <span className="hidden sm:inline">Add Video</span>
@@ -135,7 +143,11 @@ export function TopBar({ onOpenUpload, hasClerk }: TopBarProps) {
                   <SignInButton mode="modal">
                     <button
                       type="button"
-                      className="world-control h-8 shrink-0 whitespace-nowrap border border-[var(--border-strong)] bg-transparent px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)] cursor-pointer sm:px-3.5"
+                      className={`world-control h-8 shrink-0 whitespace-nowrap border px-2.5 text-xs font-semibold transition-colors cursor-pointer sm:px-3.5 ${
+                        isSlipBox
+                          ? "border-[#faf6ee]/45 bg-transparent text-[#faf6ee] hover:bg-[#faf6ee]/10"
+                          : "border-[var(--border-strong)] bg-transparent text-[var(--text-primary)] hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)]"
+                      }`}
                     >
                       Sign in
                     </button>

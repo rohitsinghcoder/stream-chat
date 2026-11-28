@@ -7,17 +7,18 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&family=Spectral:ital,wght@0,500;0,600;0,700;1,500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&family=Spectral:ital,wght@0,500;0,600;0,700;1,500&display=swap"
       rel="stylesheet"
     />
     <script>
       (function () {
         try {
+          var valid = { dark: 1, light: 1, slipbox: 1, dendrite: 1, transit: 1 };
           var saved = localStorage.getItem("streamchat_theme");
-          var theme = saved === "light" ? "light" : "dark";
+          var theme = saved && valid[saved] ? saved : "dark";
           document.documentElement.dataset.theme = theme;
           document.documentElement.classList.toggle("dark", theme === "dark");
-          document.documentElement.classList.toggle("light", theme === "light");
+          document.documentElement.classList.toggle("light", theme !== "dark");
         } catch (e) {}
       })();
     </script>

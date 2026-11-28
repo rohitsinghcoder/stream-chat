@@ -7,11 +7,9 @@ import {
   Crown,
   ExternalLink,
   Film,
-  Moon,
   PanelRightClose,
   PanelRightOpen,
   Share2,
-  Sun,
   Wifi,
   X,
 } from "lucide-react";
@@ -27,6 +25,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useRoomSync } from "../hooks/useRoomSync";
 import { SyncedPlayer } from "../components/SyncedPlayer";
 import { RoomSidebar } from "../components/RoomSidebar";
+import { ThemeDropdown } from "../components/ThemeDropdown";
 
 interface RoomPageProps {
   userDisplayName: string;
@@ -36,7 +35,8 @@ interface RoomPageProps {
 export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
   const { code: rawCode } = useParams();
   const code = (rawCode || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const { isLight, toggleTheme } = useTheme();
+  const { theme, isLight } = useTheme();
+  const isSlipBox = theme === "slipbox";
 
   const [checkingRoom, setCheckingRoom] = useState(true);
   const [notFoundError, setNotFoundError] = useState("");
@@ -263,7 +263,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
                 onChange={(e) => setNameDraft(e.target.value)}
                 placeholder="Enter your name for chat"
                 maxLength={32}
-                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-cinema)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
+                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-input)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
               />
             </div>
 
@@ -287,7 +287,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
   return (
     <div className="flex h-screen w-full flex-col overflow-hidden bg-[var(--bg-cinema)] text-[var(--text-primary)]">
       {/* Slim Theater Top Bar */}
-      <header className="flex h-13 w-full shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-header)] px-3 sm:px-4">
+      <header className="flex h-13 w-full shrink-0 items-center justify-between gap-2 border-b border-[var(--header-border)] bg-[var(--bg-header)] px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <Link
             to="/"
@@ -299,13 +299,17 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
           </Link>
 
           <div className="flex min-w-0 items-center gap-2">
-            <h1 className="font-display-world truncate text-sm font-bold text-[var(--text-primary)] sm:text-base">
+            <h1 className="font-display-world truncate text-sm font-bold text-[var(--text-on-canvas)] sm:text-base">
               {activeTitle}
             </h1>
             {sync.role === "host" && (
               <span
-                className={`inline-flex shrink-0 items-center gap-1 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--accent-amber)] ${
-                  isLight ? "rounded-full" : "rounded"
+                className={`inline-flex shrink-0 items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                  isSlipBox
+                    ? "rounded-[2px] bg-[#e6be60] text-[#171715]"
+                    : `bg-[var(--accent-soft)] text-[var(--accent-amber)] ${
+                        isLight ? "rounded-full" : "rounded"
+                      }`
                 }`}
               >
                 <Crown className="h-3 w-3" />
@@ -316,16 +320,8 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          {/* Theme toggle inside room */}
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isLight ? "Switch to dark cinema mode" : "Switch to botanical light mode"}
-            title={isLight ? "Switch to Dark Cinema" : "Switch to Botanical Light"}
-            className="world-control flex h-8 w-8 items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)] cursor-pointer"
-          >
-            {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-          </button>
+          {/* 5-Theme Switcher Dropdown inside room */}
+          <ThemeDropdown compact />
 
           {/* Live Edge RTT Badge */}
           <div
@@ -354,7 +350,11 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
               type="button"
               onClick={() => setShareOpen((o) => !o)}
               aria-expanded={shareOpen}
-              className="world-control inline-flex h-8 items-center gap-1.5 whitespace-nowrap border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 text-xs font-semibold text-[var(--accent-amber)] transition-colors hover:bg-[var(--accent-amber)] hover:text-[var(--accent-ink)] cursor-pointer sm:px-3"
+              className={`world-control inline-flex h-8 items-center gap-1.5 whitespace-nowrap border px-2.5 text-xs font-semibold transition-colors cursor-pointer sm:px-3 ${
+                isSlipBox
+                  ? "border-transparent bg-[#faf6ee] text-[#171715] hover:bg-[#e6be60]"
+                  : "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-amber)] hover:bg-[var(--accent-amber)] hover:text-[var(--accent-ink)]"
+              }`}
             >
               <Share2 className="h-3.5 w-3.5" />
               <span>Invite</span>
