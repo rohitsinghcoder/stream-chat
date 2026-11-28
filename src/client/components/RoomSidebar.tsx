@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Crown, MessageSquare, Send, Users } from "lucide-react";
 import type { ChatMessage, ParticipantInfo, ParticipantRole } from "../../shared/types";
 import { formatTimecode } from "../lib/format";
+import { useTheme } from "../context/ThemeContext";
 
 interface RoomSidebarProps {
   messages: ChatMessage[];
@@ -26,6 +27,7 @@ export function RoomSidebar({
   onSendTyping,
   onHandoffHost,
 }: RoomSidebarProps) {
+  const { isLight } = useTheme();
   const [tab, setTab] = useState<"chat" | "people">("chat");
   const [draft, setDraft] = useState("");
   const [unreadCount, setUnreadCount] = useState(0);
@@ -64,9 +66,20 @@ export function RoomSidebar({
   const activeTypers = Object.values(typingUsers);
 
   return (
-    <aside className="flex h-[340px] w-full min-w-0 shrink-0 flex-col overflow-hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:h-auto lg:w-[290px] xl:w-[336px] lg:border-t-0 lg:border-l">
+    <aside className="relative flex h-[340px] w-full min-w-0 shrink-0 flex-col overflow-hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:h-auto lg:w-[290px] xl:w-[336px] lg:border-t-0 lg:border-l">
+      {isLight && (
+        <img
+          src="/art/botanical-ivy.jpg"
+          alt=""
+          aria-hidden="true"
+          onError={(e) => {
+            e.currentTarget.style.display = "none";
+          }}
+          className="botanical-sprig-mask pointer-events-none absolute bottom-12 right-0 z-0 h-44 w-44 object-cover opacity-14 select-none"
+        />
+      )}
       {/* Tabs Header */}
-      <div className="grid grid-cols-2 border-b border-[var(--border-subtle)]">
+      <div className="grid grid-cols-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         <button
           type="button"
           onClick={() => setTab("chat")}
@@ -96,7 +109,7 @@ export function RoomSidebar({
         >
           <Users className="h-3.5 w-3.5" />
           <span>Audience</span>
-          <span className="font-mono-tabular rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)]">
+          <span className="font-mono-tabular rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
             {participants.length}
           </span>
         </button>
@@ -116,7 +129,7 @@ export function RoomSidebar({
                   return (
                     <div
                       key={m.id}
-                      className="flex items-center justify-between gap-2 border-y border-[var(--border-subtle)]/50 py-1.5 text-[11px] text-[var(--text-muted)]"
+                      className="flex items-center justify-between gap-2 border-y border-[var(--border-subtle)]/70 py-1.5 text-[11px] text-[var(--text-muted)]"
                     >
                       <span className="truncate">{m.text}</span>
                       <span className="font-mono-tabular shrink-0 text-[10px]">
@@ -126,24 +139,32 @@ export function RoomSidebar({
                   );
                 }
 
-                const isMe = m.userId === myParticipantId;
                 return (
-                  <div key={m.id} className="space-y-1">
+                  <div
+                    key={m.id}
+                    className={
+                      isLight
+                        ? "space-y-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-cinema)]/75 px-3.5 py-2.5"
+                        : "space-y-1"
+                    }
+                  >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
+                      <div className="flex min-w-0 items-center gap-1.5">
                         <span
                           className={`truncate text-xs font-semibold ${
                             m.role === "host"
                               ? "text-[var(--accent-amber)]"
-                              : isMe
-                                ? "text-[var(--text-primary)]"
-                                : "text-slate-200"
+                              : "text-[var(--text-primary)]"
                           }`}
                         >
                           {m.userName}
                         </span>
                         {m.role === "host" && (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-[var(--accent-amber)]/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--accent-amber)]">
+                          <span
+                            className={`inline-flex items-center gap-0.5 bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--accent-amber)] ${
+                              isLight ? "rounded-full" : "rounded"
+                            }`}
+                          >
                             Host
                           </span>
                         )}
@@ -163,7 +184,7 @@ export function RoomSidebar({
           </div>
 
           {/* Typing Indicator & Composer */}
-          <div className="border-t border-[var(--border-subtle)] p-3">
+          <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
             {activeTypers.length > 0 && (
               <p className="mb-1.5 truncate text-[11px] text-[var(--text-muted)]">
                 {activeTypers.join(", ")} {activeTypers.length === 1 ? "is" : "are"} typing…
@@ -177,13 +198,13 @@ export function RoomSidebar({
                 placeholder="Message the room…"
                 maxLength={500}
                 aria-label="Send chat message"
-                className="h-9 flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-cinema)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
+                className="world-control h-9 flex-1 border border-[var(--border-strong)] bg-[var(--bg-cinema)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={!draft.trim()}
                 aria-label="Send message"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--accent-amber)] text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-amber-hover)] cursor-pointer disabled:opacity-35"
+                className="world-cta flex h-9 w-9 shrink-0 items-center justify-center bg-[var(--accent-amber)] text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-amber-hover)] cursor-pointer disabled:opacity-35"
               >
                 <Send className="h-4 w-4" />
               </button>
@@ -205,15 +226,15 @@ export function RoomSidebar({
               const isSelf = p.participantId === myParticipantId;
               const statusTone =
                 p.role === "host" || p.syncStatus === "synced"
-                  ? "text-emerald-400"
+                  ? "text-[var(--sync-green-text)]"
                   : p.syncStatus === "nudging"
-                    ? "text-amber-300"
-                    : "text-red-400";
+                    ? "text-[var(--sync-warn-text)]"
+                    : "text-[var(--sync-error-text)]";
 
               return (
-                <div key={p.participantId} className="px-4 py-3 space-y-1.5">
+                <div key={p.participantId} className="space-y-1.5 px-4 py-3">
                   <div className="grid grid-cols-[1fr_auto_auto] items-center gap-2 text-xs">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex min-w-0 items-center gap-1.5">
                       {p.role === "host" && (
                         <Crown className="h-3.5 w-3.5 shrink-0 text-[var(--accent-amber)]" />
                       )}
@@ -241,7 +262,7 @@ export function RoomSidebar({
                       <button
                         type="button"
                         onClick={() => onHandoffHost(p.participantId)}
-                        className="rounded border border-[var(--border-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)] cursor-pointer"
+                        className="world-control border border-[var(--border-strong)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)] cursor-pointer"
                       >
                         Pass Host Control
                       </button>

@@ -721,19 +721,24 @@ export function SyncedPlayer({
         onMouseLeave={() => {
           if (isImmersive) revealControls();
         }}
+        data-theme={isImmersive ? "dark" : undefined}
         className={`transition-all duration-200 ease-out px-3 py-2.5 sm:px-4 sm:py-3 ${
           isImmersive
-            ? `absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[#090a0d]/95 via-[#090a0d]/80 to-transparent pt-8 ${
+            ? `absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[#090a0d]/95 via-[#090a0d]/82 to-transparent pt-8 text-[#f3f4f6] ${
                 showControls
                   ? "translate-y-0 opacity-100 pointer-events-auto"
                   : "translate-y-3 opacity-0 pointer-events-none"
               }`
-            : "shrink-0 border-t border-[var(--border-subtle)] bg-[#0d0f14]"
+            : "shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-bar)] text-[var(--text-primary)]"
         }`}
       >
         {/* Custom Pixel-Accurate Layered Timeline Scrubber */}
         <div className="mb-2.5 flex items-center gap-3">
-          <span className="font-mono-tabular w-12 shrink-0 text-xs text-[var(--text-primary)]">
+          <span
+            className={`font-mono-tabular w-12 shrink-0 text-xs ${
+              isImmersive ? "text-[#f3f4f6]" : "text-[var(--text-primary)]"
+            }`}
+          >
             {formatTimecode(displayedTime)}
           </span>
 
@@ -758,17 +763,23 @@ export function SyncedPlayer({
             {isHost && hoverTime !== null && (
               <div
                 style={{ left: `${Math.min(96, Math.max(4, hoverPct))}%` }}
-                className="font-mono-tabular pointer-events-none absolute -top-7 -translate-x-1/2 rounded border border-[var(--border-strong)] bg-[#090a0d] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)] shadow-md"
+                className="font-mono-tabular pointer-events-none absolute -top-7 -translate-x-1/2 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-primary)] shadow-md"
               >
                 {formatTimecode(hoverTime)}
               </div>
             )}
 
             {/* Base Rail */}
-            <div className="relative h-1 w-full overflow-hidden rounded-full bg-white/15 transition-all group-hover:h-1.5">
+            <div
+              className={`relative h-1 w-full overflow-hidden rounded-full transition-all group-hover:h-1.5 ${
+                isImmersive ? "bg-white/20" : "bg-[var(--track-rail)]"
+              }`}
+            >
               {/* Buffered Range */}
               <div
-                className="absolute inset-y-0 left-0 bg-white/25"
+                className={`absolute inset-y-0 left-0 ${
+                  isImmersive ? "bg-white/30" : "bg-[var(--track-buffered)]"
+                }`}
                 style={{ width: `${bufferedPct}%` }}
               />
               {/* Played Fill */}
@@ -781,13 +792,17 @@ export function SyncedPlayer({
             {/* Precision Centered Thumb */}
             <div
               style={{ left: `${progressPct}%` }}
-              className={`pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#0d0f14] bg-[var(--accent-amber)] transition-transform ${
-                isHost ? "group-hover:scale-120" : "h-2.5 w-2.5 opacity-85"
-              }`}
+              className={`pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-[var(--accent-amber)] transition-transform ${
+                isImmersive ? "border-[#090a0d]" : "border-[var(--bg-bar)]"
+              } ${isHost ? "group-hover:scale-120" : "h-2.5 w-2.5 opacity-85"}`}
             />
           </div>
 
-          <span className="font-mono-tabular w-12 shrink-0 text-right text-xs text-[var(--text-secondary)]">
+          <span
+            className={`font-mono-tabular w-12 shrink-0 text-right text-xs ${
+              isImmersive ? "text-[#a3acb9]" : "text-[var(--text-secondary)]"
+            }`}
+          >
             {formatTimecode(duration)}
           </span>
         </div>
@@ -984,15 +999,15 @@ export function SyncedPlayer({
                 }}
                 className="group relative flex h-5 w-16 items-center cursor-pointer touch-none sm:w-20"
               >
-                <div className="relative h-1 w-full overflow-hidden rounded-full bg-white/15">
+                <div className="relative h-1 w-full overflow-hidden rounded-full bg-[var(--track-rail)]">
                   <div
-                    className="absolute inset-y-0 left-0 bg-slate-200"
+                    className="absolute inset-y-0 left-0 bg-[var(--vol-fill)]"
                     style={{ width: `${effectiveVolumePct}%` }}
                   />
                 </div>
                 <div
                   style={{ left: `${effectiveVolumePct}%` }}
-                  className="pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#0d0f14] bg-[var(--accent-amber)] transition-transform group-hover:scale-115"
+                  className="pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--bg-bar)] bg-[var(--accent-amber)] transition-transform group-hover:scale-115"
                 />
               </div>
             </div>
@@ -1002,10 +1017,10 @@ export function SyncedPlayer({
               <span
                 className={`font-mono-tabular hidden sm:inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs leading-none ${
                   syncStatus === "synced"
-                    ? "bg-[var(--sync-green)]/12 text-emerald-300"
+                    ? "bg-[var(--sync-green)]/12 text-[var(--sync-green-text)]"
                     : syncStatus === "nudging"
-                      ? "bg-[var(--sync-warn)]/15 text-amber-200"
-                      : "bg-[var(--sync-error)]/15 text-red-300"
+                      ? "bg-[var(--sync-warn)]/15 text-[var(--sync-warn-text)]"
+                      : "bg-[var(--sync-error)]/15 text-[var(--sync-error-text)]"
                 }`}
               >
                 <span

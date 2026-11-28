@@ -8,10 +8,12 @@ Private, low-latency synchronized movie screening rooms with live room chat—bu
 
 ## Preview
 
-### Screening Library & Spotlight
-Browse uploaded videos, Cloud HLS streams, or built-in sample reels, jump back into recent booths, or drop in your own MP4/WebM/MKV files.
+### Screening Library — Dark Booth & Botanical Light Mode
+Switch seamlessly between the calibrated dark private-cinema booth and a warm sunlit beige botanical salon featuring Spectral serif typography, soft organic cards, and vintage botanical foliage plates.
 
-![Stream Chat Screening Library](docs/screenshots/home-desktop.png)
+![Stream Chat Screening Library (Dark Mode)](docs/screenshots/home-desktop.png)
+
+![Stream Chat Screening Library (Botanical Light Mode)](docs/screenshots/home-light.png)
 
 ### Private Synchronized Screening Room & Live Chat
 One authoritative Host clock keeps every viewer locked to the same frame while friends chat live beside the screen—with independent personal volume, millisecond sync telemetry, auto-hiding fullscreen controls, and 1-click WhatsApp/link invites.

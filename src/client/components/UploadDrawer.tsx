@@ -212,7 +212,7 @@ export function UploadDrawer({
         aria-labelledby="upload-drawer-title"
       >
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
-          <h2 id="upload-drawer-title" className="text-base font-bold tracking-[-0.015em]">
+          <h2 id="upload-drawer-title" className="font-display-world text-base font-bold tracking-[-0.015em]">
             Add Video to Library
           </h2>
           <button
@@ -470,7 +470,7 @@ export function UploadDrawer({
             {error && (
               <div
                 role="alert"
-                className="rounded-md border border-[var(--sync-error)]/40 bg-[var(--sync-error)]/10 px-3 py-2.5 text-xs text-red-300"
+                className="rounded-md border border-[var(--sync-error)]/40 bg-[var(--sync-error)]/10 px-3 py-2.5 text-xs text-[var(--sync-error-text)]"
               >
                 {error}
               </div>
@@ -485,14 +485,14 @@ export function UploadDrawer({
                 resetForm();
                 onClose();
               }}
-              className="h-9 rounded-md border border-[var(--border-subtle)] px-4 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-40"
+              className="world-control h-9 border border-[var(--border-subtle)] px-4 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-40"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="h-9 rounded-md bg-[var(--accent-amber)] px-4 text-xs font-bold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-amber-hover)] cursor-pointer disabled:opacity-50"
+              className="world-cta h-9 bg-[var(--accent-amber)] px-5 text-xs font-bold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-amber-hover)] cursor-pointer disabled:opacity-50"
             >
               {submitting
                 ? tab === "upload"

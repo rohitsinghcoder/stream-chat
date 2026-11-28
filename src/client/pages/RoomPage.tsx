@@ -7,9 +7,11 @@ import {
   Crown,
   ExternalLink,
   Film,
+  Moon,
   PanelRightClose,
   PanelRightOpen,
   Share2,
+  Sun,
   Wifi,
   X,
 } from "lucide-react";
@@ -21,6 +23,7 @@ import {
   getSavedDisplayName,
   saveDisplayName,
 } from "../lib/api";
+import { useTheme } from "../context/ThemeContext";
 import { useRoomSync } from "../hooks/useRoomSync";
 import { SyncedPlayer } from "../components/SyncedPlayer";
 import { RoomSidebar } from "../components/RoomSidebar";
@@ -33,6 +36,7 @@ interface RoomPageProps {
 export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
   const { code: rawCode } = useParams();
   const code = (rawCode || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const { isLight, toggleTheme } = useTheme();
 
   const [checkingRoom, setCheckingRoom] = useState(true);
   const [notFoundError, setNotFoundError] = useState("");
@@ -53,8 +57,13 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
     () => !(typeof window !== "undefined" && window.innerWidth > window.innerHeight && window.innerHeight <= 540)
   );
   const [shareOpen, setShareOpen] = useState(false);
+  const [copiedMode, setCopiedMode] = useState<"link" | "code" | null>(null);
+  const [currentMediaTime, setCurrentMediaTime] = useState(0);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [libraryVideos, setLibraryVideos] = useState<VideoItem[]>([]);
 
-  // Auto-collapse chat panel when phone rotates to horizontal landscape so video fills screen
+  const shareRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     const onResize = () => {
       if (window.innerWidth > window.innerHeight && window.innerHeight <= 540) {
@@ -68,12 +77,6 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
       window.removeEventListener("resize", onResize);
     };
   }, []);
-  const [copiedMode, setCopiedMode] = useState<"link" | "code" | null>(null);
-  const [currentMediaTime, setCurrentMediaTime] = useState(0);
-  const [switcherOpen, setSwitcherOpen] = useState(false);
-  const [libraryVideos, setLibraryVideos] = useState<VideoItem[]>([]);
-
-  const shareRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!shareOpen) return;
@@ -185,11 +188,13 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--bg-cinema)] px-4 text-center">
         <Film className="mb-3 h-9 w-9 text-[var(--text-muted)]" />
-        <h1 className="text-xl font-bold text-[var(--text-primary)]">Screening Room Not Found</h1>
+        <h1 className="font-display-world text-xl font-bold text-[var(--text-primary)]">
+          Screening Room Not Found
+        </h1>
         <p className="mt-1.5 max-w-sm text-sm text-[var(--text-secondary)]">{notFoundError}</p>
         <Link
           to="/"
-          className="mt-5 inline-flex h-10 items-center gap-2 rounded-md bg-[var(--accent-amber)] px-5 text-sm font-bold text-[var(--accent-ink)] hover:bg-[var(--accent-amber-hover)]"
+          className="world-cta mt-5 inline-flex h-10 items-center gap-2 bg-[var(--accent-amber)] px-5 text-sm font-bold text-[var(--accent-ink)] hover:bg-[var(--accent-amber-hover)]"
         >
           <ArrowLeft className="h-4 w-4" />
           <span>Back to Library</span>
@@ -202,7 +207,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
   if (!hasEntered) {
     return (
       <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[var(--bg-cinema)] px-4">
-        {previewPoster && (
+        {previewPoster && !isLight && (
           <div className="pointer-events-none absolute inset-0">
             <img
               src={previewPoster}
@@ -212,7 +217,19 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
             <div className="absolute inset-0 bg-[#090a0d]/80" />
           </div>
         )}
-        <div className="relative w-full max-w-md rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 p-6">
+        {isLight && (
+          <img
+            src="/art/botanical-olive.jpg"
+            alt=""
+            aria-hidden="true"
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+            }}
+            className="botanical-canopy-mask pointer-events-none fixed right-0 top-0 h-[460px] w-[420px] object-cover opacity-35 select-none"
+          />
+        )}
+
+        <div className="world-card relative w-full max-w-md border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 sm:p-7">
           <Link
             to="/"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -221,7 +238,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
             <span>Back to Library</span>
           </Link>
 
-          <h1 className="mt-4 text-xl font-bold tracking-[-0.02em] text-[var(--text-primary)]">
+          <h1 className="font-display-world mt-4 text-2xl font-bold tracking-[-0.02em] text-[var(--text-primary)]">
             Join {previewTitle}
           </h1>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
@@ -246,14 +263,14 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
                 onChange={(e) => setNameDraft(e.target.value)}
                 placeholder="Enter your name for chat"
                 maxLength={32}
-                className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-cinema)] px-3 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
+                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-cinema)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-amber)] focus:outline-none"
               />
             </div>
 
             <button
               type="submit"
               disabled={!nameDraft.trim()}
-              className={`h-10 w-full rounded-md text-sm font-bold transition-colors ${
+              className={`world-cta h-10 w-full text-sm font-bold transition-colors ${
                 nameDraft.trim()
                   ? "bg-[var(--accent-amber)] text-[var(--accent-ink)] hover:bg-[var(--accent-amber-hover)] cursor-pointer"
                   : "border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-muted)] cursor-not-allowed"
@@ -270,21 +287,27 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
   return (
     <div className="flex h-screen w-full flex-col overflow-hidden bg-[var(--bg-cinema)] text-[var(--text-primary)]">
       {/* Slim Theater Top Bar */}
-      <header className="flex h-13 w-full shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[#0b0d11] px-3 sm:px-4">
+      <header className="flex h-13 w-full shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-header)] px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <Link
             to="/"
             aria-label="Back to library"
             title="Back to Screening Library"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--border-subtle)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            className="world-control flex h-8 w-8 shrink-0 items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
             <ArrowLeft className="h-4 w-4" />
           </Link>
 
           <div className="flex min-w-0 items-center gap-2">
-            <h1 className="truncate text-sm font-bold text-[var(--text-primary)]">{activeTitle}</h1>
+            <h1 className="font-display-world truncate text-sm font-bold text-[var(--text-primary)] sm:text-base">
+              {activeTitle}
+            </h1>
             {sync.role === "host" && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-[var(--accent-amber)]/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--accent-amber)]">
+              <span
+                className={`inline-flex shrink-0 items-center gap-1 bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--accent-amber)] ${
+                  isLight ? "rounded-full" : "rounded"
+                }`}
+              >
                 <Crown className="h-3 w-3" />
                 Host
               </span>
@@ -293,9 +316,20 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {/* Theme toggle inside room */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isLight ? "Switch to dark cinema mode" : "Switch to botanical light mode"}
+            title={isLight ? "Switch to Dark Cinema" : "Switch to Botanical Light"}
+            className="world-control flex h-8 w-8 items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)] cursor-pointer"
+          >
+            {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+          </button>
+
           {/* Live Edge RTT Badge */}
           <div
-            className="font-mono-tabular hidden md:inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs"
+            className="world-control font-mono-tabular hidden md:inline-flex h-8 items-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs"
             title="Live round-trip time to edge sync room"
           >
             <Wifi
@@ -320,23 +354,23 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
               type="button"
               onClick={() => setShareOpen((o) => !o)}
               aria-expanded={shareOpen}
-              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--accent-amber)]/45 bg-[var(--accent-amber)]/12 px-2.5 text-xs font-semibold text-[var(--accent-amber)] transition-colors hover:bg-[var(--accent-amber)]/20 cursor-pointer"
+              className="world-control inline-flex h-8 items-center gap-1.5 whitespace-nowrap border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 text-xs font-semibold text-[var(--accent-amber)] transition-colors hover:bg-[var(--accent-amber)] hover:text-[var(--accent-ink)] cursor-pointer sm:px-3"
             >
               <Share2 className="h-3.5 w-3.5" />
               <span>Invite</span>
-              <span className="font-mono-tabular hidden sm:inline text-[var(--text-primary)]">
-                {code}
-              </span>
+              <span className="font-mono-tabular hidden sm:inline opacity-90">{code}</span>
             </button>
 
             {shareOpen && (
               <div
                 role="dialog"
                 aria-label="Invite friends to screening room"
-                className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 shadow-2xl"
+                className="world-card absolute right-0 top-full z-50 mt-2 w-72 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 shadow-2xl"
               >
                 <div className="flex items-center justify-between">
-                  <p className="text-xs font-bold text-[var(--text-primary)]">Invite Friends</p>
+                  <p className="font-display-world text-sm font-bold text-[var(--text-primary)]">
+                    Invite Friends
+                  </p>
                   <button
                     type="button"
                     onClick={() => setShareOpen(false)}
@@ -354,7 +388,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
                   <button
                     type="button"
                     onClick={() => void copyText(inviteUrl, "link")}
-                    className="flex h-9 w-full items-center justify-between rounded-md bg-[var(--accent-amber)] px-3 text-xs font-bold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-amber-hover)] cursor-pointer"
+                    className="world-cta flex h-9 w-full items-center justify-between bg-[var(--accent-amber)] px-3.5 text-xs font-bold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-amber-hover)] cursor-pointer"
                   >
                     <span>{copiedMode === "link" ? "Invite Link Copied" : "Copy Invite Link"}</span>
                     {copiedMode === "link" ? (
@@ -368,7 +402,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
                     <button
                       type="button"
                       onClick={() => void copyText(code, "code")}
-                      className="flex h-8 items-center justify-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-amber)] cursor-pointer"
+                      className="world-control flex h-8 items-center justify-center gap-1.5 border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-amber)] cursor-pointer"
                     >
                       {copiedMode === "code" ? (
                         <>
@@ -387,7 +421,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
                       href={whatsappShareUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex h-8 items-center justify-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold text-emerald-300 hover:border-emerald-400"
+                      className="world-control flex h-8 items-center justify-center gap-1.5 border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold text-[var(--sync-green-text)] hover:border-[var(--sync-green)]"
                     >
                       <span>WhatsApp</span>
                       <ExternalLink className="h-3 w-3" />
@@ -405,7 +439,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
               onClick={() => setSwitcherOpen(true)}
               title="Switch video for everyone in the room"
               aria-label="Switch video"
-              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer sm:px-2.5"
+              className="world-control inline-flex h-8 items-center gap-1.5 whitespace-nowrap border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer sm:px-3"
             >
               <Film className="h-3.5 w-3.5" />
               <span className="hidden xl:inline">Switch Video</span>
@@ -418,7 +452,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
             onClick={() => setSidebarOpen((o) => !o)}
             title={sidebarOpen ? "Hide room chat" : "Show room chat"}
             aria-label={sidebarOpen ? "Hide room chat" : "Show room chat"}
-            className="flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="world-control flex h-8 w-8 items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             {sidebarOpen ? (
               <PanelRightClose className="h-4 w-4" />
@@ -447,7 +481,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
             onMediaTimeUpdate={setCurrentMediaTime}
           />
         ) : (
-          <div className="flex min-w-0 flex-1 items-center justify-center bg-black text-sm text-[var(--text-secondary)]">
+          <div className="flex min-w-0 flex-1 items-center justify-center bg-black text-sm text-[#a3acb9]">
             {sync.errorMsg || "Synchronizing room state…"}
           </div>
         )}
@@ -469,10 +503,10 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
 
       {/* Host Mid-Screening Video Switcher */}
       {switcherOpen && sync.role === "host" && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/75">
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/60">
           <div className="animate-drawer-in flex h-full w-full max-w-sm flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3.5">
-              <h2 className="text-sm font-bold">Switch Screening Video</h2>
+              <h2 className="font-display-world text-base font-bold">Switch Screening Video</h2>
               <button
                 type="button"
                 onClick={() => setSwitcherOpen(false)}
@@ -500,10 +534,10 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
                       setSwitcherOpen(false);
                     }}
                     className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--bg-elevated)] cursor-pointer ${
-                      isCurrent ? "bg-[var(--accent-amber)]/10" : ""
+                      isCurrent ? "bg-[var(--accent-soft)]" : ""
                     }`}
                   >
-                    <div className="h-11 w-20 shrink-0 overflow-hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-cinema)]">
+                    <div className="h-11 w-20 shrink-0 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-cinema)]">
                       {v.poster_url && (
                         <img src={v.poster_url} alt="" className="h-full w-full object-cover" />
                       )}

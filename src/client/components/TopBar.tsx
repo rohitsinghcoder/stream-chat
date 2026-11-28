@@ -7,7 +7,8 @@ import {
   SignInButton,
   UserButton,
 } from "@clerk/react";
-import { ArrowRight, Film, Upload } from "lucide-react";
+import { ArrowRight, Film, Leaf, Moon, Sun, Upload } from "lucide-react";
+import { useTheme } from "../context/ThemeContext";
 
 interface TopBarProps {
   onOpenUpload?: () => void;
@@ -17,6 +18,7 @@ interface TopBarProps {
 export function TopBar({ onOpenUpload, hasClerk }: TopBarProps) {
   const [roomCode, setRoomCode] = useState("");
   const navigate = useNavigate();
+  const { isLight, toggleTheme } = useTheme();
 
   const handleJoin = (e: FormEvent) => {
     e.preventDefault();
@@ -29,23 +31,52 @@ export function TopBar({ onOpenUpload, hasClerk }: TopBarProps) {
   const canJoin = roomCode.trim().length > 0;
 
   return (
-    <header className="sticky top-0 z-30 h-14 border-b border-[var(--border-subtle)] bg-[#090a0d]/95">
+    <header className="sticky top-0 z-30 h-14 border-b border-[var(--border-subtle)] bg-[var(--bg-header)] backdrop-blur-md">
       <div className="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
         <Link
           to="/"
           className="flex shrink-0 items-center gap-2 text-[var(--text-primary)] transition-opacity hover:opacity-90"
         >
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[var(--accent-amber)] text-[var(--accent-ink)]">
-            <Film className="h-4 w-4" strokeWidth={2.2} />
+          <span
+            className={`flex h-7 w-7 shrink-0 items-center justify-center bg-[var(--accent-amber)] text-[var(--accent-ink)] ${
+              isLight ? "rounded-full" : "rounded-md"
+            }`}
+          >
+            {isLight ? (
+              <Leaf className="h-3.5 w-3.5" strokeWidth={2.2} />
+            ) : (
+              <Film className="h-4 w-4" strokeWidth={2.2} />
+            )}
           </span>
-          <span className="whitespace-nowrap text-sm font-bold tracking-[-0.02em] sm:text-[15px]">
+          <span className="font-display-world whitespace-nowrap text-base font-bold tracking-[-0.02em] sm:text-[17px]">
             Stream Chat
           </span>
         </Link>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-2.5">
+          {/* Theme Switcher: Dark Booth <-> Botanical Beige Light */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={isLight ? "Switch to dark cinema mode" : "Switch to botanical light mode"}
+            title={isLight ? "Switch to Dark Cinema" : "Switch to Botanical Light"}
+            className="world-control inline-flex h-8 shrink-0 items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            {isLight ? (
+              <>
+                <Moon className="h-3.5 w-3.5 text-[var(--accent-amber)]" strokeWidth={2} />
+                <span className="hidden md:inline">Dark</span>
+              </>
+            ) : (
+              <>
+                <Sun className="h-3.5 w-3.5 text-[var(--accent-amber)]" strokeWidth={2} />
+                <span className="hidden md:inline">Light</span>
+              </>
+            )}
+          </button>
+
           <form onSubmit={handleJoin} className="flex items-center">
-            <div className="flex items-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] transition-colors focus-within:border-[var(--accent-amber)]">
+            <div className="world-control flex items-center overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-surface)] transition-colors focus-within:border-[var(--accent-amber)]">
               <input
                 type="text"
                 value={roomCode}
@@ -53,13 +84,13 @@ export function TopBar({ onOpenUpload, hasClerk }: TopBarProps) {
                 placeholder="Code"
                 maxLength={8}
                 aria-label="Enter 6-character screening room code"
-                className="font-mono-tabular w-16 bg-transparent px-2 py-1.5 text-xs tracking-wider text-[var(--text-primary)] placeholder:font-sans placeholder:tracking-normal placeholder:text-[var(--text-muted)] focus:outline-none sm:w-28 sm:px-2.5"
+                className="font-mono-tabular w-14 bg-transparent px-2 py-1.5 text-xs tracking-wider text-[var(--text-primary)] placeholder:font-sans placeholder:tracking-normal placeholder:text-[var(--text-muted)] focus:outline-none sm:w-24 sm:px-3"
               />
               <button
                 type="submit"
                 disabled={!canJoin}
                 aria-label="Join screening room"
-                className={`flex h-7 shrink-0 items-center gap-1 rounded-r-[5px] border-l border-[var(--border-subtle)] px-2 text-xs font-semibold transition-colors sm:px-2.5 ${
+                className={`flex h-7 shrink-0 items-center gap-1 border-l border-[var(--border-subtle)] px-2 text-xs font-semibold transition-colors sm:px-3 ${
                   canJoin
                     ? "bg-[var(--accent-amber)] text-[var(--accent-ink)] hover:bg-[var(--accent-amber-hover)] cursor-pointer"
                     : "bg-[var(--bg-elevated)] text-[var(--text-muted)] cursor-not-allowed"
@@ -76,7 +107,7 @@ export function TopBar({ onOpenUpload, hasClerk }: TopBarProps) {
               type="button"
               onClick={onOpenUpload}
               aria-label="Add video to library"
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)] cursor-pointer sm:px-3"
+              className="world-control inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)] cursor-pointer sm:px-3.5"
             >
               <Upload className="h-3.5 w-3.5" strokeWidth={2} />
               <span className="hidden sm:inline">Add Video</span>
@@ -86,7 +117,7 @@ export function TopBar({ onOpenUpload, hasClerk }: TopBarProps) {
           {hasClerk && (
             <div className="flex shrink-0 items-center">
               <ClerkLoading>
-                <span className="inline-flex h-8 items-center whitespace-nowrap rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] sm:px-3">
+                <span className="world-control inline-flex h-8 items-center whitespace-nowrap border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] sm:px-3.5">
                   Sign in
                 </span>
               </ClerkLoading>
@@ -104,7 +135,7 @@ export function TopBar({ onOpenUpload, hasClerk }: TopBarProps) {
                   <SignInButton mode="modal">
                     <button
                       type="button"
-                      className="h-8 shrink-0 whitespace-nowrap rounded-md border border-[var(--border-strong)] bg-transparent px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)] cursor-pointer sm:px-3"
+                      className="world-control h-8 shrink-0 whitespace-nowrap border border-[var(--border-strong)] bg-transparent px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)] cursor-pointer sm:px-3.5"
                     >
                       Sign in
                     </button>
