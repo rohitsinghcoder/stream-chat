@@ -1,0 +1,534 @@
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  ArrowRight,
+  Clock,
+  FolderSync,
+  Link2,
+  Play,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import type { VideoItem } from "../../shared/types";
+import {
+  createRoom,
+  deleteVideoEntry,
+  fetchActiveRooms,
+  fetchVideos,
+  getSavedDisplayName,
+  saveDisplayName,
+  type ActiveRoomSummary,
+} from "../lib/api";
+import { formatFileSize, formatRelativeTime, formatTimecode } from "../lib/format";
+import { TopBar } from "../components/TopBar";
+import { UploadDrawer } from "../components/UploadDrawer";
+
+interface LibraryPageProps {
+  hasClerk: boolean;
+  userDisplayName: string;
+  getClerkToken?: () => Promise<string | null>;
+}
+
+type FilterKey = "all" | "yours" | "samples";
+
+function sourceBadgeLabel(v: VideoItem): string {
+  if (v.source_type === "local-upload") return "Uploaded Video";
+  if (v.source_type === "local-sync") return "Local Sync";
+  if (v.source_type === "url") {
+    return v.media_url.startsWith("/hls/") ? "Cloud HLS" : "Direct URL";
+  }
+  return "Sample Reel";
+}
+
+function formatHostLabel(hostName: string): string {
+  const clean = (hostName || "").trim();
+  if (!clean || clean.toLowerCase() === "host") return "Room Host";
+  return clean;
+}
+
+/**
+ * Keyboard-operable cinema library card with silent muted hover preview.
+ */
+function LibraryCard({
+  video,
+  isSelected,
+  starting,
+  onSelect,
+  onHost,
+  onDelete,
+}: {
+  video: VideoItem;
+  isSelected: boolean;
+  starting: boolean;
+  onSelect: () => void;
+  onHost: () => void;
+  onDelete: () => void;
+}) {
+  const [previewActive, setPreviewActive] = useState(false);
+  const hoverTimerRef = useRef<number | null>(null);
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  const canHoverPreview =
+    video.source_type !== "local-sync" &&
+    Boolean(video.media_url) &&
+    !/\.m3u8(\?|$)/i.test(video.media_url);
+
+  const handleMouseEnter = () => {
+    if (!canHoverPreview) return;
+    hoverTimerRef.current = window.setTimeout(() => {
+      setPreviewActive(true);
+    }, 380);
+  };
+
+  const handleMouseLeave = () => {
+    if (hoverTimerRef.current) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setPreviewActive(false);
+    if (previewVideoRef.current) {
+      previewVideoRef.current.pause();
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current) window.clearTimeout(hoverTimerRef.current);
+    };
+  }, []);
+
+  return (
+    <article
+      role="button"
+      tabIndex={0}
+      aria-pressed={isSelected}
+      aria-label={`Select ${video.title}`}
+      onClick={onSelect}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect();
+        }
+      }}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      className={`group flex flex-col overflow-hidden rounded-xl border bg-[var(--bg-surface)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent-amber)] ${
+        isSelected
+          ? "border-[var(--accent-amber)]"
+          : "border-[var(--border-subtle)] hover:border-[var(--border-strong)]"
+      }`}
+    >
+      <div className="relative aspect-video w-full overflow-hidden bg-[var(--bg-cinema)]">
+        {video.poster_url ? (
+          <img
+            src={video.poster_url}
+            alt={video.title}
+            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-[var(--text-muted)]">
+            {video.source_type === "local-sync" ? (
+              <FolderSync className="h-8 w-8" strokeWidth={1.5} />
+            ) : (
+              <Link2 className="h-8 w-8" strokeWidth={1.5} />
+            )}
+          </div>
+        )}
+
+        {/* Silent Muted Video Preview on Hover */}
+        {previewActive && canHoverPreview && (
+          <video
+            ref={previewVideoRef}
+            src={video.media_url}
+            muted
+            autoPlay
+            playsInline
+            loop
+            onLoadedMetadata={(e) => {
+              const vid = e.currentTarget;
+              if (Number.isFinite(vid.duration) && vid.duration > 15) {
+                vid.currentTime = Math.min(vid.duration * 0.15, 20);
+              }
+            }}
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        )}
+
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#090a0d]/75 via-transparent to-transparent" />
+
+        <span className="absolute top-2.5 left-2.5 rounded border border-[var(--border-subtle)] bg-[#090a0d]/85 px-2 py-0.5 text-[11px] font-semibold text-[var(--text-primary)]">
+          {previewActive ? "Previewing" : sourceBadgeLabel(video)}
+        </span>
+
+        {video.duration_sec > 0 && (
+          <span className="font-mono-tabular absolute right-2.5 bottom-2 rounded bg-[#090a0d]/85 px-1.5 py-0.5 text-[11px] text-[var(--text-primary)]">
+            {formatTimecode(video.duration_sec)}
+          </span>
+        )}
+      </div>
+
+      <div className="flex flex-1 flex-col justify-between p-3.5">
+        <div>
+          <h3 className="truncate text-sm font-bold text-[var(--text-primary)]">
+            {video.title}
+          </h3>
+          <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+            {video.description || video.category}
+          </p>
+        </div>
+
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
+          <button
+            type="button"
+            disabled={starting}
+            onClick={(e) => {
+              e.stopPropagation();
+              onHost();
+            }}
+            className="inline-flex h-7 items-center gap-1.5 rounded bg-[var(--bg-elevated)] px-2.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-amber)] hover:text-[var(--accent-ink)] cursor-pointer disabled:opacity-50"
+          >
+            <Play className="h-3 w-3 fill-current" />
+            <span>{starting ? "Opening…" : "Host Room"}</span>
+          </button>
+
+          {video.is_sample === 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete();
+              }}
+              aria-label={`Remove ${video.title}`}
+              className="flex h-7 w-7 items-center justify-center rounded text-[var(--text-muted)] transition-colors hover:bg-[var(--sync-error)]/15 hover:text-red-300 cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: LibraryPageProps) {
+  const navigate = useNavigate();
+  const [videos, setVideos] = useState<VideoItem[]>([]);
+  const [rooms, setRooms] = useState<ActiveRoomSummary[]>([]);
+  const [selectedId, setSelectedId] = useState<string>("");
+  const [filter, setFilter] = useState<FilterKey>("all");
+  const [loading, setLoading] = useState(true);
+  const [startingId, setStartingId] = useState<string | null>(null);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const [vids, activeRooms] = await Promise.all([fetchVideos(), fetchActiveRooms()]);
+        if (!active) return;
+        setVideos(vids);
+        setRooms(activeRooms);
+        if (vids.length > 0) setSelectedId(vids[0].id);
+      } catch (err) {
+        if (active) setError(err instanceof Error ? err.message : "Failed to load library.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const resolvedHostName = userDisplayName || getSavedDisplayName() || "Host";
+
+  const handleStartRoom = async (video: VideoItem) => {
+    setError("");
+    setStartingId(video.id);
+    try {
+      saveDisplayName(resolvedHostName);
+      const token = getClerkToken ? await getClerkToken().catch(() => null) : null;
+      const created = await createRoom(
+        {
+          videoId: video.id,
+          roomTitle: video.title,
+          hostName: resolvedHostName,
+        },
+        token
+      );
+      navigate(`/room/${created.code}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start screening room.");
+      setStartingId(null);
+    }
+  };
+
+  const handleDelete = async (video: VideoItem) => {
+    try {
+      await deleteVideoEntry(video.id);
+      setVideos((prev) => {
+        const next = prev.filter((v) => v.id !== video.id);
+        if (selectedId === video.id) {
+          setSelectedId(next[0]?.id || "");
+        }
+        return next;
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to remove video.");
+    }
+  };
+
+  const selectedVideo = videos.find((v) => v.id === selectedId) || videos[0] || null;
+  const filteredVideos = videos.filter((v) => {
+    if (filter === "yours") return v.is_sample === 0;
+    if (filter === "samples") return v.is_sample === 1;
+    return true;
+  });
+
+  return (
+    <div className="min-h-screen bg-[var(--bg-cinema)] text-[var(--text-primary)]">
+      <TopBar onOpenUpload={() => setUploadOpen(true)} hasClerk={hasClerk} />
+
+      <main className="mx-auto max-w-[1400px] px-3 pb-16 pt-4 sm:px-6 sm:pt-6">
+        {error && (
+          <div
+            role="alert"
+            className="mb-4 rounded-lg border border-[var(--sync-error)]/40 bg-[var(--sync-error)]/10 px-4 py-3 text-xs text-red-200"
+          >
+            {error}
+          </div>
+        )}
+
+        {/* Post-Production Reference-Monitor Spotlight (Full-Luminance Film Plate + Control Bay) */}
+        {loading ? (
+          <div className="h-[260px] w-full animate-pulse rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
+        ) : selectedVideo ? (
+          <section className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            <div className="grid grid-cols-1 lg:grid-cols-12">
+              {/* Left Control & Reel Spec Bay */}
+              <div className="flex flex-col justify-between gap-4 p-4 sm:p-6 lg:col-span-6 lg:p-7">
+                <div className="space-y-3">
+                  <h1 className="text-xl font-extrabold tracking-[-0.025em] text-[var(--text-primary)] sm:text-3xl">
+                    {selectedVideo.title}
+                  </h1>
+
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--text-secondary)]">
+                    <span className="rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 font-semibold text-[var(--text-primary)]">
+                      {sourceBadgeLabel(selectedVideo)}
+                    </span>
+                    <span>{selectedVideo.category}</span>
+                    {selectedVideo.duration_sec > 0 && (
+                      <span className="font-mono-tabular inline-flex items-center gap-1 text-[var(--text-primary)]">
+                        <Clock className="h-3 w-3 text-[var(--text-secondary)]" />
+                        {formatTimecode(selectedVideo.duration_sec)}
+                      </span>
+                    )}
+                    {selectedVideo.file_size_bytes > 0 && (
+                      <span className="font-mono-tabular">
+                        {formatFileSize(selectedVideo.file_size_bytes)}
+                      </span>
+                    )}
+                  </div>
+
+                  {selectedVideo.description && (
+                    <p className="max-w-[58ch] text-sm leading-relaxed text-[var(--text-secondary)]">
+                      {selectedVideo.description}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    data-primary-cta="true"
+                    disabled={startingId !== null}
+                    onClick={() => void handleStartRoom(selectedVideo)}
+                    className="inline-flex h-10 items-center gap-2 rounded-md bg-[var(--accent-amber)] px-5 text-sm font-bold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-amber-hover)] cursor-pointer disabled:opacity-50"
+                  >
+                    <Play className="h-4 w-4 fill-current" />
+                    <span>
+                      {startingId === selectedVideo.id
+                        ? "Opening Screening Room…"
+                        : "Start Screening Room"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Right Unobscured Full-Luminance Reference Monitor Frame */}
+              <div className="relative order-first aspect-[21/9] w-full overflow-hidden bg-black sm:aspect-video lg:order-last lg:col-span-6 lg:aspect-auto lg:min-h-[268px] lg:border-l lg:border-[var(--border-subtle)]">
+                {selectedVideo.poster_url ? (
+                  <img
+                    key={selectedVideo.id}
+                    src={selectedVideo.poster_url}
+                    alt={selectedVideo.title}
+                    className="animate-spotlight-swap h-full w-full object-cover object-center"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-[var(--text-muted)]">
+                    <FolderSync className="h-10 w-10" strokeWidth={1.4} />
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {/* Split-Flap Concourse Tabular Room Status Rail */}
+        {rooms.length > 0 && (
+          <section className="mt-5 sm:mt-6">
+            <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[#0d0f14] px-4 py-2">
+                <h2 className="text-xs font-bold tracking-[-0.01em] text-[var(--text-primary)]">
+                  Screening Booths
+                </h2>
+                <span className="text-[11px] text-[var(--text-muted)]">Click any room to rejoin</span>
+              </div>
+
+              <div className="divide-y divide-[var(--border-subtle)]">
+                {rooms.slice(0, 2).map((rm) => {
+                  const activeViewers = rm.participant_count || 0;
+                  const isLive = activeViewers > 0;
+                  return (
+                    <button
+                      key={rm.code}
+                      type="button"
+                      onClick={() => navigate(`/room/${rm.code}`)}
+                      className="grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[var(--bg-elevated)] cursor-pointer sm:grid-cols-[auto_1fr_auto_auto_auto]"
+                    >
+                      {/* Split-Flap Code Cell */}
+                      <span className="font-mono-tabular inline-flex items-center rounded border border-[var(--border-strong)] bg-[var(--bg-cinema)] px-2 py-0.5 text-xs font-semibold tracking-[0.12em] text-[var(--accent-amber)]">
+                        {rm.code}
+                      </span>
+
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                          {rm.video_title || rm.title}
+                        </p>
+                      </div>
+
+                      <span className="hidden text-xs text-[var(--text-secondary)] sm:inline">
+                        {formatHostLabel(rm.host_name)}
+                      </span>
+
+                      <span className="hidden items-center gap-1.5 text-xs sm:inline-flex">
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            isLive ? "bg-[var(--sync-green)]" : "bg-[var(--text-muted)]"
+                          }`}
+                        />
+                        <span
+                          className={`font-mono-tabular ${
+                            isLive ? "text-emerald-300" : "text-[var(--text-muted)]"
+                          }`}
+                        >
+                          {isLive
+                            ? `${activeViewers} live`
+                            : formatRelativeTime(rm.created_at)}
+                        </span>
+                      </span>
+
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-secondary)]">
+                        <span className="hidden sm:inline">Enter</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Screening Library Shelf */}
+        <section className="mt-6 sm:mt-8">
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-baseline gap-2.5">
+              <h2 className="text-lg font-bold tracking-[-0.015em] text-[var(--text-primary)]">
+                Screening Library
+              </h2>
+              <span className="text-xs text-[var(--text-muted)]">
+                <span className="font-mono-tabular text-[var(--text-secondary)]">
+                  {filteredVideos.length}
+                </span>{" "}
+                {filteredVideos.length === 1 ? "title" : "titles"}
+              </span>
+            </div>
+
+            <div className="inline-flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+              {(
+                [
+                  { id: "all", label: "All Titles" },
+                  { id: "yours", label: "Your Uploads" },
+                  { id: "samples", label: "Sample Reels" },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setFilter(item.id)}
+                  className={`rounded px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                    filter === item.id
+                      ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredVideos.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-12 text-center">
+              <Upload className="mb-3 h-7 w-7 text-[var(--text-secondary)]" />
+              <p className="text-sm font-semibold text-[var(--text-primary)]">
+                No uploaded movies here yet
+              </p>
+              <p className="mt-1 max-w-sm text-xs text-[var(--text-secondary)]">
+                Drop in any WebM, MP4, or MKV file, paste a direct video link, or start a
+                zero-upload Synced Local File screening.
+              </p>
+              <button
+                type="button"
+                onClick={() => setUploadOpen(true)}
+                className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent-amber)] px-4 text-xs font-bold text-[var(--accent-ink)] hover:bg-[var(--accent-amber-hover)] cursor-pointer"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>Add Your First Video</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {filteredVideos.map((v) => (
+                <LibraryCard
+                  key={v.id}
+                  video={v}
+                  isSelected={selectedVideo?.id === v.id}
+                  starting={startingId === v.id}
+                  onSelect={() => setSelectedId(v.id)}
+                  onHost={() => void handleStartRoom(v)}
+                  onDelete={() => void handleDelete(v)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+
+      <UploadDrawer
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        uploaderName={resolvedHostName}
+        getClerkToken={getClerkToken}
+        onAdded={(video) => {
+          setVideos((prev) => [video, ...prev]);
+          setSelectedId(video.id);
+          setFilter("all");
+        }}
+      />
+    </div>
+  );
+}
