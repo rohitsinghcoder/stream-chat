@@ -27,7 +27,7 @@ const TRANSIT_LINES: TransitLineDef[] = [
     id: "premiere",
     name: "Premiere line",
     color: "#f26b21",
-    path: "M 54 202 L 322 202 L 378 146 L 672 146",
+    path: "M 54 202 L 348 202 L 404 146 L 672 146",
     delayMs: 0,
   },
   {
@@ -40,8 +40,8 @@ const TRANSIT_LINES: TransitLineDef[] = [
   {
     id: "express",
     name: "Express line",
-    color: "#d91e2a",
-    path: "M 408 38 L 354 92 L 354 252 L 262 344 L 168 344 L 146 322",
+    color: "#e03131",
+    path: "M 140 374 L 306 374 L 336 344 L 336 100 L 398 38",
     delayMs: 260,
   },
   {
@@ -67,9 +67,9 @@ const STATION_SLOTS: StationSlot[] = [
   { x: 456, y: 330, lines: ["cinema", "showcase"], labelPos: "bottom", isInterchange: true, fallbackLabel: "Live Sync" },
   { x: 578, y: 146, lines: ["premiere", "vault"], labelPos: "top", isInterchange: true, fallbackLabel: "Vault Stop" },
   { x: 234, y: 112, lines: ["cinema"], labelPos: "left", fallbackLabel: "Screening" },
-  { x: 354, y: 242, lines: ["express"], labelPos: "left", fallbackLabel: "Express Stop" },
+  { x: 336, y: 266, lines: ["express"], labelPos: "right", fallbackLabel: "Express Stop" },
   { x: 132, y: 202, lines: ["premiere"], labelPos: "top", fallbackLabel: "Queue Stop" },
-  { x: 286, y: 320, lines: ["express", "cinema"], labelPos: "bottom", isInterchange: true, fallbackLabel: "South Cross" },
+  { x: 336, y: 330, lines: ["express", "cinema"], labelPos: "top", isInterchange: true, fallbackLabel: "South Cross" },
   { x: 578, y: 214, lines: ["vault"], labelPos: "right", fallbackLabel: "Archive" },
   { x: 456, y: 242, lines: ["showcase"], labelPos: "left", fallbackLabel: "Encore" },
 ];
@@ -77,7 +77,7 @@ const STATION_SLOTS: StationSlot[] = [
 const LINE_COLORS: Record<LineId, string> = {
   premiere: "#f26b21",
   cinema: "#1d68d8",
-  express: "#d91e2a",
+  express: "#e03131",
   showcase: "#d61f84",
   vault: "#1c8c4c",
 };
@@ -302,8 +302,8 @@ export function TransitMapStage({
               {[
                 { x: 54, y: 202, color: "#f26b21" },
                 { x: 234, y: 38, color: "#1d68d8" },
-                { x: 408, y: 38, color: "#d91e2a" },
-                { x: 146, y: 322, color: "#d91e2a" },
+                { x: 140, y: 374, color: "#e03131" },
+                { x: 398, y: 38, color: "#e03131" },
                 { x: 330, y: 402, color: "#d61f84" },
                 { x: 578, y: 38, color: "#1c8c4c" },
               ].map((end, idx) => (
