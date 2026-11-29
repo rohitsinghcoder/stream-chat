@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Play } from "lucide-react";
 import type { VideoItem } from "../../../shared/types";
 import { formatTimecode } from "../../lib/format";
@@ -114,6 +114,17 @@ export function TransitMapStage({
 }: TransitMapStageProps) {
   const [focusedLine, setFocusedLine] = useState<LineId | null>(null);
   const [replayTick, setReplayTick] = useState(0);
+  const [isMobileView, setIsMobileView] = useState(
+    () => typeof window !== "undefined" && window.innerWidth < 1024
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const update = () => setIsMobileView(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
 
   // Deduplicate by title (while always keeping selectedVideo visible) so stations stay distinct
   const seenTitles = new Set<string>();
@@ -301,13 +312,13 @@ export function TransitMapStage({
 
         {/* Interactive Animated Swiss Metro Map — First above the fold on mobile, Right on desktop */}
         <div className="order-first flex h-full flex-col justify-between gap-3 sm:gap-4 lg:order-last lg:col-span-7">
-          <div className="relative overflow-hidden bg-white">
+          <div className="relative mx-auto w-full overflow-hidden bg-white">
             <svg
               key={replayTick}
-              viewBox="0 0 700 430"
+              viewBox={isMobileView ? "30 16 664 404" : "0 0 700 430"}
               role="img"
               aria-label="Interactive Stream Chat screening transit map"
-              className="block h-auto w-full select-none"
+              className="mx-auto block h-auto w-full select-none"
             >
               {/* Animated Drawing Subway Lines */}
               {TRANSIT_LINES.map((line) => {
@@ -462,9 +473,9 @@ export function TransitMapStage({
             </svg>
           </div>
 
-          {/* Clickable Line Legend Pills + 4-Step Swiss Screening Rail */}
+          {/* Clickable Line Legend Pills + 5-Step Swiss Screening Rail */}
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-2 lg:justify-start">
               {TRANSIT_LINES.map((line) => {
                 const active = focusedLine === line.id;
                 return (
