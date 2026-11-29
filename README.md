@@ -164,6 +164,10 @@ Inside a booth, the film and the conversation beside it own the viewport. One se
 
 Every screening room ships with built-in **Voice &amp; Video Channels** powered by custom zero-SDK WebRTC (**W3C Perfect Negotiation**) signaled over the room's Durable Object WebSocket and backed by **Cloudflare Realtime TURN** so friends connect cleanly across desktop Wi-Fi and mobile 4G/5G networks.
 
+<p align="center">
+  <img src="docs/screenshots/voice-channels-desktop.png" alt="Stream Chat Discord-style Voice and Video Channels showing Oppenheimer playback, collapsible Call Strip above the film, Main Lounge, Video Lounge, custom Afterparty channel, live green header pill, and persistent Voice Connected dock" width="100%" />
+</p>
+
 <table>
   <tr>
     <td width="33.3%" valign="top">
@@ -201,6 +205,31 @@ Every screening room ships with built-in **Voice &amp; Video Channels** powered 
     </td>
   </tr>
 </table>
+
+<br />
+
+<table>
+  <tr>
+    <td width="75%" align="center" valign="top">
+      <a href="docs/screenshots/voice-focus-grid.png">
+        <img src="docs/screenshots/voice-focus-grid.png" alt="Stream Chat Expanded Video Call Focus Grid alongside Discord-style channel tree and persistent Voice Connected dock" width="100%" />
+      </a>
+      <br /><sub><strong>Expanded Call Focus Grid</strong> — Full spotlight gallery with 1-click <code>Back to Film</code> &amp; floating Mute / Camera / Share / Leave deck</sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <a href="docs/screenshots/mobile-voice-channels.png">
+        <img src="docs/screenshots/mobile-voice-channels.png" alt="Stream Chat Mobile Portrait Voice and Video Channels showing Call Strip, stacked Channels tab, and pinned bottom Voice Connected dock" width="100%" />
+      </a>
+      <br /><sub><strong>Mobile Voice &amp; Video</strong> — Safe-area Voice Dock &amp; full-screen mobile calls</sub>
+    </td>
+  </tr>
+</table>
+
+<br />
+
+<p align="center">
+  <img src="docs/images/voice-webrtc-architecture.svg" alt="Stream Chat WebRTC Voice and Video Channels Data Flow showing Durable Object channel signaling, Cloudflare Realtime TURN relay, and Smart Film Ducking" width="100%" />
+</p>
 
 ---
 
@@ -325,8 +354,8 @@ npx wrangler secret bulk .dev.vars
 ```text
 stream-chat/
 ├── docs/
-│   ├── images/               # Editorial hero & watch-party art + custom SVGs
-│   └── screenshots/          # Desktop (all 5 themes), Screening Room & Mobile captures
+│   ├── images/               # Editorial hero, watch-party art, edge sync & WebRTC voice/video SVGs
+│   └── screenshots/          # Desktop (all 5 themes), Screening Room, Voice/Video Channels & Mobile captures
 ├── migrations/               # Cloudflare D1 SQLite schema migrations
 ├── public/                   # Favicon suite, HLS media segments & HD posters
 └── src/
