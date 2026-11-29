@@ -5,7 +5,7 @@
 <h1>Stream Chat</h1>
 
 <p>
-  <strong>Private, sub-50ms synchronized screening rooms with live room chat — wrapped in five handcrafted interface worlds.</strong>
+  <strong>Private, sub-50ms synchronized screening rooms with live room chat and Discord-style WebRTC voice &amp; video channels — wrapped in five handcrafted interface worlds.</strong>
 </p>
 
 <p>
@@ -14,6 +14,7 @@
   </a>
   <img src="https://img.shields.io/badge/Interface_Styles-5_Handcrafted_Worlds-22c55e?style=for-the-badge&labelColor=181b23" alt="5 Interface Styles" />
   <img src="https://img.shields.io/badge/Sync-Cloudflare_Durable_Objects-f38020?style=for-the-badge&logo=cloudflare&logoColor=white&labelColor=181b23" alt="Cloudflare Durable Objects" />
+  <img src="https://img.shields.io/badge/Voice_%26_Video-WebRTC_%2B_Cloudflare_TURN-38bdf8?style=for-the-badge&logo=webrtc&logoColor=white&labelColor=181b23" alt="WebRTC and Cloudflare TURN" />
   <img src="https://img.shields.io/badge/Stack-React_19_%C2%B7_Tailwind_v4_%C2%B7_Hono-61dafb?style=for-the-badge&logo=react&logoColor=61dafb&labelColor=181b23" alt="React 19 Tailwind v4 Hono" />
 </p>
 
@@ -23,6 +24,8 @@
   <a href="#five-handcrafted-interface-styles">5 Interface Styles</a>
   &nbsp;&middot;&nbsp;
   <a href="#private-synchronized-screening-room">Screening Room</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#discord-style-voice--video-channels">Voice &amp; Video</a>
   &nbsp;&middot;&nbsp;
   <a href="#built-for-phones--late-night-viewing">Mobile</a>
   &nbsp;&middot;&nbsp;
@@ -40,7 +43,7 @@
 <br />
 
 > **One Host clock. Zero signup walls. Five distinct visual worlds.**  
-> Pick a film from your library, share a 6-character booth code or WhatsApp link, and watch together in tight millisecond sync while chatting and reacting live beside the screen.
+> Pick a film from your library, share a 6-character booth code or WhatsApp link, and watch together in tight millisecond sync while chatting, reacting, and hopping into Discord-style voice &amp; video channels beside the screen.
 
 ---
 
@@ -157,6 +160,50 @@ Inside a booth, the film and the conversation beside it own the viewport. One se
 
 ---
 
+## Discord-Style Voice & Video Channels
+
+Every screening room ships with built-in **Voice &amp; Video Channels** powered by custom zero-SDK WebRTC (**W3C Perfect Negotiation**) signaled over the room's Durable Object WebSocket and backed by **Cloudflare Realtime TURN** so friends connect cleanly across desktop Wi-Fi and mobile 4G/5G networks.
+
+<table>
+  <tr>
+    <td width="33.3%" valign="top">
+      <strong>Channels &amp; Live Presence</strong><br />
+      <sub>Instant drop-in audio/video rooms right in the sidebar:</sub>
+      <ul>
+        <li>Default <strong>Main Lounge</strong> (voice) &amp; <strong>Video Lounge</strong> (video)</li>
+        <li>Create up to <code>6</code> custom voice or video channels per room</li>
+        <li>Nested live member trees with green speaking rings</li>
+        <li>Live muted, deafened, camera &amp; <code>LIVE</code> screen badges</li>
+        <li>1-click channel switching &amp; per-friend volume sliders</li>
+      </ul>
+    </td>
+    <td width="33.3%" valign="top">
+      <strong>Watch-Party Audio &amp; Controls</strong><br />
+      <sub>Engineered so commentary never fights the movie:</sub>
+      <ul>
+        <li><strong>Smart Film Ducking</strong> (<code>Off / Gentle / Smart / Deep</code>) smoothly dips movie volume when friends talk</li>
+        <li>Persistent Discord-style <strong>Voice Connected</strong> dock across <code>Chat</code>, <code>Channels</code>, <code>Room</code> &amp; Fullscreen</li>
+        <li>Browser AEC3 echo cancellation &amp; noise suppression</li>
+        <li>Optional <strong>Push-to-Talk</strong> (hold <code>V</code>) &amp; hot-swap mic/cam pickers</li>
+        <li>Automatic <strong>Listen-Only</strong> fallback if no mic is available</li>
+      </ul>
+    </td>
+    <td width="33.3%" valign="top">
+      <strong>3-Mode Call Stage &amp; Mobile</strong><br />
+      <sub>Switch seamlessly between movie focus and face-to-face calls:</sub>
+      <ul>
+        <li><strong>Call Strip</strong>: compact camera/avatar ribbon above the film</li>
+        <li><strong>Expand Call</strong>: responsive video grid with spotlight pinning (full-screen overlay on mobile)</li>
+        <li><strong>Theater Mode</strong>: zero clutter + floating active-speaker pill</li>
+        <li>Screen sharing (desktop) &amp; adaptive P2P video bitrates</li>
+        <li>Cloudflare Realtime TURN relay (UDP/TCP/TLS-443) for CGNAT</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Built for Phones & Late-Night Viewing
 
 Every interface world adapts symmetrically for small screens—bringing flying Slip Box cards, centered growing Ochre Roots canopies, and centered Swiss Transit Maps cleanly above the fold, alongside a viewport-clamped theme switcher and auto-hiding horizontal fullscreen controls.
@@ -237,7 +284,8 @@ Each screening room runs inside its own isolated **SQLite Durable Object** (`src
 
 | Plane | Technology | Responsibility |
 | --- | --- | --- |
-| **Control & Live Chat** | Cloudflare Workers + SQLite Durable Objects | One authoritative clock per room code; `<50ms` WebSocket playback sync, monotonic NTP burst pings, role enforcement, chat, typing & reactions |
+| **Control, Chat &amp; Signaling** | Cloudflare Workers + SQLite Durable Objects | One authoritative clock per room code; `<50ms` WebSocket playback sync, monotonic NTP burst pings, role enforcement, chat, voice channel state &amp; serialized WebRTC signaling relay |
+| **Voice &amp; Video Calls** | Custom WebRTC (Perfect Negotiation) + Cloudflare Realtime TURN | Zero-SDK P2P voice, camera &amp; screen share with adaptive bitrate caps, Web Audio VAD, Smart Film Ducking, and short-lived TURN relay credentials (`GET /api/rtc/ice-servers`) |
 | **Media Delivery** | HLS (`.m3u8` + `.ts`) · Direct MP4/WebM · Local Sync | Edge-cached playback via `hls.js` + native Safari HLS, plus SHA-fingerprinted zero-upload local file sync |
 | **Catalog & Booths** | Cloudflare D1 (APAC) | Video library metadata, sample reels, and live screening booth directory |
 | **Authentication** | Clerk (`@clerk/react` Core 3) + Guest Links | Optional Host sign-in paired with zero-token-in-URL WebSocket handshakes and 1-click guest entry |
@@ -253,7 +301,7 @@ npm install
 
 # 2. Configure environment variables
 cp .env.example .env.local
-# Add your Clerk publishable & secret keys to .env.local and .dev.vars
+# Add your Clerk keys (and optional CF_TURN_KEY_ID / CF_TURN_API_TOKEN for Cloudflare Realtime TURN) to .env.local and .dev.vars
 
 # 3. Apply local D1 schema migrations (first run)
 npm run db:migrate:local
@@ -285,16 +333,17 @@ stream-chat/
     ├── client/
     │   ├── components/
     │   │   ├── themes/       # SlipBoxSpotlight, DendriteRootsStage, TransitMapStage
+    │   │   ├── voice/        # VoiceChannelsPanel, VoiceDock, VoiceCallStage, VoiceSettingsPopover, RemoteAudioRack
     │   │   ├── SyncedPlayer.tsx
     │   │   ├── RoomSidebar.tsx
     │   │   ├── ThemeDropdown.tsx
     │   │   ├── TopBar.tsx
     │   │   └── UploadDrawer.tsx
     │   ├── context/          # 5-theme state & persistence (ThemeContext.tsx)
-    │   ├── hooks/            # WebSocket room sync & NTP clock estimator
+    │   ├── hooks/            # WebSocket room sync (useRoomSync) & WebRTC engine (useVoiceChannels)
     │   └── pages/            # LibraryPage & RoomPage
-    ├── shared/               # Shared protocol types & sync drift math
-    └── worker/               # Hono API router & RoomDurableObject (SQLite DO)
+    ├── shared/               # Shared protocol types, sync drift math, validation & voice/ducking helpers
+    └── worker/               # Hono API router (incl. /api/rtc/ice-servers) & RoomDurableObject (SQLite DO)
 ```
 
 </details>
