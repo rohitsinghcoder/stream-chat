@@ -1,66 +1,316 @@
-# Stream Chat
+<div align="center">
 
-Private, low-latency synchronized movie screening rooms with live room chat—built on Cloudflare Workers, SQLite Durable Objects, D1, React, Tailwind CSS, and Clerk.
+<img src="public/favicon.svg" alt="Stream Chat emblem" width="56" height="56" />
 
-**[Open Live App → stream-chat.rohitsinghten.workers.dev](https://stream-chat.rohitsinghten.workers.dev)**
+<h1>Stream Chat</h1>
 
----
-
-## Preview
-
-### Screening Library — Dark Booth & Botanical Light Mode
-Switch seamlessly between the calibrated dark private-cinema booth and a warm sunlit beige botanical salon featuring Spectral serif typography, soft organic cards, and vintage botanical foliage plates.
-
-![Stream Chat Screening Library (Dark Mode)](docs/screenshots/home-desktop.png)
-
-![Stream Chat Screening Library (Botanical Light Mode)](docs/screenshots/home-light.png)
-
-### Private Synchronized Screening Room & Live Chat
-One authoritative Host clock keeps every viewer locked to the same frame while friends chat live beside the screen—with independent personal volume, millisecond sync telemetry, auto-hiding fullscreen controls, and 1-click WhatsApp/link invites.
-
-![Stream Chat Screening Room](docs/screenshots/screening-room.png)
-
-### Mobile Screening View
-Responsive dark private-cinema layout built for evening viewing on phones, with auto-hiding controls in horizontal fullscreen.
-
-<p align="center">
-  <img src="docs/screenshots/home-mobile.png" alt="Stream Chat Mobile View" width="340" />
+<p>
+  <strong>Private, sub-50ms synchronized screening rooms with live room chat — wrapped in five handcrafted interface worlds.</strong>
 </p>
 
+<p>
+  <a href="https://stream-chat.rohitsinghten.workers.dev">
+    <img src="https://img.shields.io/badge/Live_App-Open_Screening_Room-f0a528?style=for-the-badge&logo=cloudflareworkers&logoColor=090a0d&labelColor=181b23" alt="Open Live App" />
+  </a>
+  <img src="https://img.shields.io/badge/Interface_Styles-5_Handcrafted_Worlds-22c55e?style=for-the-badge&labelColor=181b23" alt="5 Interface Styles" />
+  <img src="https://img.shields.io/badge/Sync-Cloudflare_Durable_Objects-f38020?style=for-the-badge&logo=cloudflare&logoColor=white&labelColor=181b23" alt="Cloudflare Durable Objects" />
+  <img src="https://img.shields.io/badge/Stack-React_19_%C2%B7_Tailwind_v4_%C2%B7_Hono-61dafb?style=for-the-badge&logo=react&logoColor=61dafb&labelColor=181b23" alt="React 19 Tailwind v4 Hono" />
+</p>
+
+<p>
+  <a href="https://stream-chat.rohitsinghten.workers.dev"><strong>Live Demo ↗</strong></a>
+  &nbsp;&middot;&nbsp;
+  <a href="#five-handcrafted-interface-styles">5 Interface Styles</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#private-synchronized-screening-room">Screening Room</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#built-for-phones--late-night-viewing">Mobile</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#how-sync-works--edge-architecture">Architecture</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#local-development">Quick Start</a>
+</p>
+
+<br />
+
+<img src="docs/images/hero-banner.jpg" alt="Stream Chat editorial hero illustration featuring a cinema projector beam, concentric sync ripples, and motifs from all five interface styles" width="100%" />
+
+</div>
+
+<br />
+
+> **One Host clock. Zero signup walls. Five distinct visual worlds.**  
+> Pick a film from your library, share a 6-character booth code or WhatsApp link, and watch together in tight millisecond sync while chatting and reacting live beside the screen.
+
 ---
 
-## Core Features
+## Five Handcrafted Interface Styles
 
-- **Low-Latency Synchronized Playback:** Authoritative SQLite Durable Object per room (`src/worker/RoomDurableObject.ts`) with NTP-style clock sync, smooth ±6% micro-speed drift correction (`80–500ms`), and instant hard seek (`>500ms`).
-- **Role-Enforced Host & Viewer Controls:** Server-verified Host transport (`Play/Pause`, `-10s/+10s`, layered timeline scrubber with buffered range & hover timecode, `0.5x–2x` speed menu, `Auto Catch-Up / Wait for All` buffering policy, `Switch Video`, `Pass Host Control`). Viewers stay locked in sync with independent local volume, resync, and fullscreen.
-- **Immersive Fullscreen Controls:** Controls and cursor fade away automatically after 2.8 seconds of playback in desktop fullscreen and horizontal mobile view, reappearing immediately on tap or mouse move.
-- **Real-Time Room Chat & Audience Telemetry:** Live WebSocket chat with film timestamps and typing indicators alongside an Audience roster showing each friend's live ping and sync lock.
-- **Flexible Video Sources:** Supports local `yt-dlp` uploads (`.webm`, `.mp4`, `.mkv` with automatic `ffmpeg` HD poster extraction & `.mkv` remuxing in dev), direct MP4/WebM/HLS `.m3u8` URLs, and zero-upload **Synced Local File** mode.
-- **1-Click Sharing & Frictionless Guest Entry:** Copy invite link, 6-character room code, or share straight to WhatsApp—friends join with just a display name and zero signup wall.
+Switch themes on the fly from the **Interface Style** menu in the top bar. Each theme isn't just a color swap—it reshapes typography, card geometry, surface texture, and live motion choreography across desktop and mobile.
 
-## Architecture
+<p align="center">
+  <img src="docs/images/five-worlds-strip.svg" alt="Palette and typography overview of Stream Chat's five interface styles: Dark Cinema, Botanical Beige, Slip Box, Ochre Roots, and Transit Map" width="100%" />
+</p>
 
-| Plane | Technology | Role |
+<br />
+
+### 1. Slip Box — *Felt Desk & Flying Index Cards*
+
+A tactile Zettelkasten screening desk built on deep green baize felt, complete with manila folder filter tabs, ruled cream index cards, crimson divider rules, taped film stills, and angled cross-referenced cards that deal smoothly into place whenever you browse titles.
+
+<p align="center">
+  <img src="docs/screenshots/theme-slip-box.png" alt="Stream Chat Slip Box theme with green felt desk, manila folder tabs, ruled cream index card, and flying angled cards" width="100%" />
+</p>
+
+<br />
+
+### 2. Ochre Roots — *Golden Ink & Growing Dendrite Branches*
+
+Inspired by Santiago Ramón y Cajal's botanical ink specimen plates. Every title seeds a bespoke pyramidal root canopy with hundreds of fine dendritic spines that grow organically across warm golden ochre paper—complete with a `FIG. 1` specimen frame and one-click **Regrow roots**.
+
+<p align="center">
+  <img src="docs/screenshots/theme-ochre-roots.png" alt="Stream Chat Ochre Roots theme featuring golden ochre paper, serif specimen typography, and a procedurally grown Cajal dendrite tree" width="100%" />
+</p>
+
+<br />
+
+### 3. Transit Map — *Swiss Metro & Five Live Lines*
+
+A Massimo Vignelli–inspired modernist transit diagram where every title in your library becomes an interactive station across five animated routes (**Premiere**, **Cinema**, **Express**, **Showcase**, and **Vault**)—paired with filterable line pills, a live station card, and an **Active Screening Departures** board.
+
+<p align="center">
+  <img src="docs/screenshots/theme-transit-map.png" alt="Stream Chat Transit Map theme featuring five animated Swiss metro lines, interactive film stations, and a live black station card" width="100%" />
+</p>
+
+<br />
+
+### 4 & 5. Classic Salons — *Dark Cinema & Botanical Beige*
+
+Prefer a distraction-free screening booth or a warm daytime reading room? Switch instantly between calibrated obsidian dark mode and sunlit editorial linen.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/theme-dark-cinema.png">
+        <img src="docs/screenshots/theme-dark-cinema.png" alt="Stream Chat Dark Cinema theme" width="100%" />
+      </a>
+      <br /><br />
+      <strong>Dark Cinema</strong> — Calibrated obsidian ground (<code>#090a0d</code>) with warm Projector Amber (<code>#f0a528</code>) accents and tabular JetBrains Mono timecodes for zero-glare evening watch parties.
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/screenshots/theme-botanical-beige.png">
+        <img src="docs/screenshots/theme-botanical-beige.png" alt="Stream Chat Botanical Beige theme" width="100%" />
+      </a>
+      <br /><br />
+      <strong>Botanical Beige</strong> — Sunlit linen salon (<code>#f4efe6</code>) pairing Spectral editorial serif headings with forest-sage pills, soft organic cards, and vintage botanical foliage plates.
+    </td>
+  </tr>
+</table>
+
+---
+
+## Private Synchronized Screening Room
+
+Inside a booth, the film and the conversation beside it own the viewport. One server-verified **Host** drives playback while every friend stays frame-locked with live millisecond telemetry, independent personal audio, and real-time chat.
+
+<p align="center">
+  <img src="docs/screenshots/screening-room.png" alt="Stream Chat Private Synchronized Screening Room showing Oppenheimer playback, Host controls, live 6ms ping, 3 active audience members, and timestamped room chat" width="100%" />
+</p>
+
+<table>
+  <tr>
+    <td width="33.3%" valign="top">
+      <strong>Host Transport</strong><br />
+      <sub>Server-verified controls that keep everyone moving together:</sub>
+      <ul>
+        <li><code>Play / Pause</code> &amp; <code>-10s / +10s</code> jumps</li>
+        <li>Layered scrubber with hover timecode</li>
+        <li><code>0.5x–2x</code> speed menu</li>
+        <li><code>Auto Catch-Up</code> / <code>Wait for All</code> policy</li>
+        <li>Up-Next Queue &amp; <strong>Pass Host Control</strong></li>
+      </ul>
+    </td>
+    <td width="33.3%" valign="top">
+      <strong>Viewer Lock &amp; Comfort</strong><br />
+      <sub>Viewers never fight over the timeline, yet own their local setup:</sub>
+      <ul>
+        <li>Locked playback indicator + 1-tap <code>Resync</code></li>
+        <li>Independent personal volume &amp; mute</li>
+        <li>Picture-in-Picture &amp; captions toggle</li>
+        <li>Controls &amp; cursor auto-hide after <code>2.8s</code></li>
+        <li>Keyboard shortcuts overlay (<code>?</code>)</li>
+      </ul>
+    </td>
+    <td width="33.3%" valign="top">
+      <strong>Live Chat &amp; Telemetry</strong><br />
+      <sub>Built for real-time reactions without leaving fullscreen:</sub>
+      <ul>
+        <li>WebSocket chat stamped with film timecodes</li>
+        <li>Live typing indicators &amp; presence notices</li>
+        <li>Floating reactions (🔥 😂 😱 ❤️ 👏 🍿)</li>
+        <li>Audience roster with per-friend ping &amp; lock</li>
+        <li>1-click WhatsApp, link &amp; 6-char code invite</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Built for Phones & Late-Night Viewing
+
+Every interface world adapts symmetrically for small screens—bringing flying Slip Box cards, centered growing Ochre Roots canopies, and centered Swiss Transit Maps cleanly above the fold, alongside a viewport-clamped theme switcher and auto-hiding horizontal fullscreen controls.
+
+<table>
+  <tr>
+    <td width="25%" align="center" valign="top">
+      <a href="docs/screenshots/mobile-dark-cinema.png">
+        <img src="docs/screenshots/mobile-dark-cinema.png" alt="Dark Cinema mobile view" width="100%" />
+      </a>
+      <br /><sub><strong>Dark Cinema</strong></sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <a href="docs/screenshots/mobile-slip-box.png">
+        <img src="docs/screenshots/mobile-slip-box.png" alt="Slip Box mobile view" width="100%" />
+      </a>
+      <br /><sub><strong>Slip Box</strong></sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <a href="docs/screenshots/mobile-ochre-roots.png">
+        <img src="docs/screenshots/mobile-ochre-roots.png" alt="Ochre Roots mobile view" width="100%" />
+      </a>
+      <br /><sub><strong>Ochre Roots</strong></sub>
+    </td>
+    <td width="25%" align="center" valign="top">
+      <a href="docs/screenshots/mobile-transit-map.png">
+        <img src="docs/screenshots/mobile-transit-map.png" alt="Transit Map mobile view" width="100%" />
+      </a>
+      <br /><sub><strong>Transit Map</strong></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Watch Together, Anywhere
+
+<p align="center">
+  <img src="docs/images/watch-party-illustration.jpg" alt="Editorial illustration of three friends in cozy rooms watching the same sunset film frame in sync with a golden sync wave and chat bubbles overhead" width="100%" />
+</p>
+
+<br />
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>Frictionless Guest Entry</h4>
+      Share a 6-character booth code, copy the direct room URL, or send a 1-click WhatsApp invite. Friends pick a display name, tap <strong>Join &amp; Sync</strong> (cleanly unlocking browser audio), and drop straight into the film with zero signup wall.
+    </td>
+    <td width="50%" valign="top">
+      <h4>Flexible Video Sources</h4>
+      Stream edge-cached adaptive <strong>HLS</strong> (<code>.m3u8</code>), direct <strong>MP4/WebM</strong> URLs, local <code>yt-dlp</code> uploads (with automatic <code>ffmpeg</code> HD poster extraction &amp; <code>.mkv</code> remuxing in dev), or zero-upload <strong>Synced Local File</strong> mode with fingerprint verification.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>Hover Previews &amp; Shared Queue</h4>
+      Hover any library card for a smooth muted reel preview after <code>380ms</code>, then line up trailers, sports highlights, or episodes inside the shared <strong>Up-Next Queue</strong> so movie night flows seamlessly.
+    </td>
+    <td width="50%" valign="top">
+      <h4>Honest Role Enforcement</h4>
+      Host tokens and optional Clerk sessions are verified server-side inside the room's Durable Object—viewers can never accidentally pause or scrub the film, and the Host can hand off control to any friend in one click.
+    </td>
+  </tr>
+</table>
+
+---
+
+## How Sync Works & Edge Architecture
+
+Each screening room runs inside its own isolated **SQLite Durable Object** (`src/worker/RoomDurableObject.ts`) on Cloudflare's global edge—keeping WebSocket control, monotonic NTP clock calibration, and chat under `50ms` while edge-cached HLS/MP4 media streams directly to every viewer without bottlenecking through the host.
+
+<p align="center">
+  <img src="docs/images/architecture-diagram.svg" alt="Stream Chat Edge Synchronization Architecture showing Host Booth, Cloudflare SQLite Durable Object, D1, Media Plane, Synced Viewers, and the 3-tier Adaptive Drift Correction Engine" width="100%" />
+</p>
+
+<br />
+
+| Plane | Technology | Responsibility |
 | --- | --- | --- |
-| **Control & Chat** | Cloudflare Workers + SQLite Durable Objects | One edge room per screening code; `<50ms` WebSocket playback sync, clock pings, role enforcement, and live text chat |
-| **Media Delivery** | HLS (`.m3u8` + `.ts`) / Direct MP4 / Local Sync | Edge-cached video streaming via `hls.js` + native Safari HLS so playback never bottlenecks through the host |
-| **Catalog & Rooms** | Cloudflare D1 (APAC) | Video library metadata and screening booth directory |
-| **Auth** | Clerk (`@clerk/react` Core 3) + Guest Links | Optional host sign-in paired with frictionless 1-click guest room entry |
+| **Control & Live Chat** | Cloudflare Workers + SQLite Durable Objects | One authoritative clock per room code; `<50ms` WebSocket playback sync, monotonic NTP burst pings, role enforcement, chat, typing & reactions |
+| **Media Delivery** | HLS (`.m3u8` + `.ts`) · Direct MP4/WebM · Local Sync | Edge-cached playback via `hls.js` + native Safari HLS, plus SHA-fingerprinted zero-upload local file sync |
+| **Catalog & Booths** | Cloudflare D1 (APAC) | Video library metadata, sample reels, and live screening booth directory |
+| **Authentication** | Clerk (`@clerk/react` Core 3) + Guest Links | Optional Host sign-in paired with zero-token-in-URL WebSocket handshakes and 1-click guest entry |
+| **Frontend & Themes** | React 19 · Vite · Tailwind CSS v4 · Hono | Five bespoke visual themes (`ThemeContext`), procedural SVG stages, and full keyboard/mobile support |
+
+---
 
 ## Local Development
 
 ```bash
+# 1. Install dependencies
 npm install
+
+# 2. Configure environment variables
 cp .env.example .env.local
-# Add your Clerk keys to .env.local and .dev.vars
+# Add your Clerk publishable & secret keys to .env.local and .dev.vars
+
+# 3. Apply local D1 schema migrations (first run)
+npm run db:migrate:local
+
+# 4. Start the local Workers + Vite dev server
 npm run dev
 ```
 
-## Deploy to Cloudflare Workers
+### Deploy to Cloudflare Workers
 
 ```bash
-npx wrangler d1 migrations apply stream-chat-db --remote
+npm run db:migrate:remote
 npm run build
 npx wrangler deploy
 npx wrangler secret bulk .dev.vars
 ```
+
+<details>
+<summary><strong>Project Structure</strong></summary>
+
+```text
+stream-chat/
+├── docs/
+│   ├── images/               # Editorial hero & watch-party art + custom SVGs
+│   └── screenshots/          # Desktop (all 5 themes), Screening Room & Mobile captures
+├── migrations/               # Cloudflare D1 SQLite schema migrations
+├── public/                   # Favicon suite, HLS media segments & HD posters
+└── src/
+    ├── client/
+    │   ├── components/
+    │   │   ├── themes/       # SlipBoxSpotlight, DendriteRootsStage, TransitMapStage
+    │   │   ├── SyncedPlayer.tsx
+    │   │   ├── RoomSidebar.tsx
+    │   │   ├── ThemeDropdown.tsx
+    │   │   ├── TopBar.tsx
+    │   │   └── UploadDrawer.tsx
+    │   ├── context/          # 5-theme state & persistence (ThemeContext.tsx)
+    │   ├── hooks/            # WebSocket room sync & NTP clock estimator
+    │   └── pages/            # LibraryPage & RoomPage
+    ├── shared/               # Shared protocol types & sync drift math
+    └── worker/               # Hono API router & RoomDurableObject (SQLite DO)
+```
+
+</details>
+
+---
+
+<div align="center">
+  <sub>
+    Built with Cloudflare Workers · SQLite Durable Objects · D1 · React 19 · Tailwind CSS v4 · Hono · Clerk
+  </sub>
+  <br />
+  <sub>
+    <a href="https://stream-chat.rohitsinghten.workers.dev">Launch Stream Chat ↗</a>
+    &nbsp;&middot;&nbsp;
+    <a href="DESIGN.md">Design System</a>
+    &nbsp;&middot;&nbsp;
+    <a href="PRODUCT.md">Product Spec</a>
+  </sub>
+</div>
