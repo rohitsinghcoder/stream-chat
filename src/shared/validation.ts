@@ -22,9 +22,9 @@ const VALID_SYNC_STATUSES = new Set<string>([
 ]);
 const VALID_SDP_TYPES = new Set<string>(["offer", "answer", "pranswer", "rollback"]);
 
-// 32 KB cap accommodates full WebRTC SDP offers/answers (audio + video + simulcast/RTX codecs)
-export const MAX_WS_PAYLOAD_BYTES = 32 * 1024;
-export const MAX_SDP_CHARS = 28 * 1024;
+// 64 KB cap accommodates full WebRTC SDP offers/answers across desktop & mobile browsers
+export const MAX_WS_PAYLOAD_BYTES = 64 * 1024;
+export const MAX_SDP_CHARS = 56 * 1024;
 export const MAX_ICE_CANDIDATE_CHARS = 2048;
 export const MAX_DATA_POSTER_CHARS = 140_000; // ~100 KB base64 JPEG cap
 

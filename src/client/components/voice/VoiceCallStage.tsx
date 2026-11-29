@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Crown,
   Film,
@@ -70,12 +70,18 @@ function CallTile({
   const showVideo = hasVideoFlag && Boolean(liveVideoTrack);
   const mirrorSelfCam = isSelf && member.videoEnabled && !member.screenSharing;
 
+  // Dedicated video-only MediaStream avoids Chrome/iOS Safari black-frame glitches when sharing a stream with <audio>
+  const videoOnlyStream = useMemo(
+    () => (liveVideoTrack ? new MediaStream([liveVideoTrack]) : null),
+    [liveVideoTrack]
+  );
+
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
-    if (showVideo && stream) {
-      if (el.srcObject !== stream) {
-        el.srcObject = stream;
+    if (showVideo && videoOnlyStream) {
+      if (el.srcObject !== videoOnlyStream) {
+        el.srcObject = videoOnlyStream;
       }
       if (el.paused) {
         void el.play().catch(() => {});
@@ -83,7 +89,7 @@ function CallTile({
     } else if (el.srcObject) {
       el.srcObject = null;
     }
-  }, [showVideo, stream, streamsVersion]);
+  }, [showVideo, videoOnlyStream, streamsVersion]);
 
   const initial = (member.name.trim()[0] || "?").toUpperCase();
 
@@ -105,6 +111,14 @@ function CallTile({
           autoPlay
           playsInline
           muted
+          onLoadedMetadata={(e) => {
+            void e.currentTarget.play().catch(() => {});
+          }}
+          onCanPlay={(e) => {
+            if (e.currentTarget.paused) {
+              void e.currentTarget.play().catch(() => {});
+            }
+          }}
           className={`h-full w-full ${
             member.screenSharing ? "object-contain bg-black" : "object-cover"
           } ${mirrorSelfCam ? "-scale-x-100" : ""}`}

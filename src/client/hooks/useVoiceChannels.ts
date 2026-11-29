@@ -24,10 +24,12 @@ interface PeerEntry {
   ignoreOffer: boolean;
   isSettingRemoteAnswerPending: boolean;
   pendingCandidates: RTCIceCandidateInit[];
+  signalQueue: Promise<void>;
   remoteStream: MediaStream;
   audioSender: RTCRtpSender | null;
   videoSender: RTCRtpSender | null;
   iceRestartTimer: number | null;
+  politeOfferTimer: number | null;
   vadSource: MediaStreamAudioSourceNode | null;
   vadAnalyser: AnalyserNode | null;
   vadData: Uint8Array<ArrayBuffer> | null;
@@ -352,7 +354,8 @@ export function useVoiceChannels({
 
   const getCachedIceServers = useCallback(async (): Promise<RTCIceServer[]> => {
     const cached = iceCacheRef.current;
-    if (cached && Date.now() - cached.fetchedAt < 25 * 60 * 1000) {
+    const ttlMs = cached?.provider === "cloudflare-turn" ? 20 * 60 * 1000 : 60 * 1000;
+    if (cached && Date.now() - cached.fetchedAt < ttlMs) {
       return cached.iceServers;
     }
     const resp = await fetchRtcIceServers();
@@ -369,6 +372,7 @@ export function useVoiceChannels({
     const entry = peersRef.current.get(peerId);
     if (!entry) return;
     if (entry.iceRestartTimer) window.clearTimeout(entry.iceRestartTimer);
+    if (entry.politeOfferTimer) window.clearTimeout(entry.politeOfferTimer);
     try {
       entry.vadSource?.disconnect();
     } catch {
@@ -444,7 +448,11 @@ export function useVoiceChannels({
         { urls: ["stun:stun.l.google.com:19302"] },
       ];
 
-      const pc = new RTCPeerConnection({ iceServers });
+      const pc = new RTCPeerConnection({
+        iceServers,
+        iceCandidatePoolSize: 4,
+        bundlePolicy: "max-bundle",
+      });
       const entry: PeerEntry = {
         peerId,
         channelId,
@@ -454,10 +462,12 @@ export function useVoiceChannels({
         ignoreOffer: false,
         isSettingRemoteAnswerPending: false,
         pendingCandidates: [],
+        signalQueue: Promise.resolve(),
         remoteStream: new MediaStream(),
         audioSender: null,
         videoSender: null,
         iceRestartTimer: null,
+        politeOfferTimer: null,
         vadSource: null,
         vadAnalyser: null,
         vadData: null,
@@ -465,6 +475,32 @@ export function useVoiceChannels({
       };
       peersRef.current.set(peerId, entry);
       setPeerHealthMap((prev) => ({ ...prev, [peerId]: "connecting" }));
+
+      const sendOfferNow = async (iceRestart = false) => {
+        if (pc.signalingState === "closed") return;
+        if (!iceRestart && pc.signalingState !== "stable") return;
+        try {
+          entry.makingOffer = true;
+          const offer = await pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
+          const nextState = pc.signalingState as RTCSignalingState;
+          if (nextState === "closed") return;
+          if (!iceRestart && nextState !== "stable") return;
+          await pc.setLocalDescription(offer);
+          if (pc.localDescription) {
+            sendRtcSignal(peerId, channelId, {
+              kind: "description",
+              description: {
+                type: pc.localDescription.type,
+                sdp: pc.localDescription.sdp,
+              },
+            });
+          }
+        } catch (err) {
+          console.warn("[StreamChat RTC] offer failed", err);
+        } finally {
+          entry.makingOffer = false;
+        }
+      };
 
       // Attach current local audio & video tracks cleanly
       const audioTrack = localAudioTrackRef.current;
@@ -485,26 +521,20 @@ export function useVoiceChannels({
         );
       }
 
-      // W3C Perfect Negotiation: onnegotiationneeded
-      pc.onnegotiationneeded = async () => {
+      // W3C Perfect Negotiation: polite peer briefly yields on initial offer to avoid glare
+      pc.onnegotiationneeded = () => {
         if (pc.signalingState === "closed") return;
-        try {
-          entry.makingOffer = true;
-          await pc.setLocalDescription();
-          if (pc.localDescription) {
-            sendRtcSignal(peerId, channelId, {
-              kind: "description",
-              description: {
-                type: pc.localDescription.type,
-                sdp: pc.localDescription.sdp,
-              },
-            });
-          }
-        } catch {
-          // ignore race when closing
-        } finally {
-          entry.makingOffer = false;
+        if (entry.polite && !pc.remoteDescription && pc.signalingState === "stable") {
+          if (entry.politeOfferTimer) window.clearTimeout(entry.politeOfferTimer);
+          entry.politeOfferTimer = window.setTimeout(() => {
+            entry.politeOfferTimer = null;
+            if (pc.signalingState === "stable" && !pc.remoteDescription) {
+              void sendOfferNow(false);
+            }
+          }, 300);
+          return;
         }
+        void sendOfferNow(false);
       };
 
       // Trickle ICE candidate delivery
@@ -546,6 +576,19 @@ export function useVoiceChannels({
         setStreamsVersion((v) => v + 1);
       };
 
+      const armIceRestartWatchdog = (delayMs: number) => {
+        if (entry.iceRestartTimer) window.clearTimeout(entry.iceRestartTimer);
+        entry.iceRestartTimer = window.setTimeout(() => {
+          entry.iceRestartTimer = null;
+          if (pc.signalingState === "closed") return;
+          const st = pc.iceConnectionState;
+          if (st === "connected" || st === "completed") return;
+          if (!entry.polite) {
+            void sendOfferNow(true);
+          }
+        }, delayMs);
+      };
+
       const updateHealth = () => {
         const state = pc.iceConnectionState;
         const connState = pc.connectionState;
@@ -561,32 +604,25 @@ export function useVoiceChannels({
 
         if (state === "failed" || connState === "failed") {
           setPeerHealthMap((prev) => ({ ...prev, [peerId]: "failed" }));
-          if (!entry.polite && typeof pc.restartIce === "function") {
-            pc.restartIce();
+          if (!entry.polite) {
+            void sendOfferNow(true);
           }
           return;
         }
 
         if (state === "disconnected") {
           setPeerHealthMap((prev) => ({ ...prev, [peerId]: "reconnecting" }));
-          entry.iceRestartTimer = window.setTimeout(() => {
-            if (
-              pc.signalingState !== "closed" &&
-              (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed") &&
-              !entry.polite &&
-              typeof pc.restartIce === "function"
-            ) {
-              pc.restartIce();
-            }
-          }, 3500);
+          armIceRestartWatchdog(3500);
           return;
         }
 
         setPeerHealthMap((prev) => ({ ...prev, [peerId]: "connecting" }));
+        armIceRestartWatchdog(7500);
       };
 
       pc.oniceconnectionstatechange = updateHealth;
       pc.onconnectionstatechange = updateHealth;
+      armIceRestartWatchdog(7500);
 
       setStreamsVersion((v) => v + 1);
       return entry;
@@ -594,9 +630,9 @@ export function useVoiceChannels({
     [attachRemoteVad, getActiveOutgoingVideoTrack, removePeer, sendRtcSignal]
   );
 
-  // Register zero-render incoming WebRTC signaling handler
+  // Register zero-render incoming WebRTC signaling handler (strictly serialized per peer)
   useEffect(() => {
-    const handler: IncomingRtcSignalHandler = async ({
+    const handler: IncomingRtcSignalHandler = ({
       fromParticipantId,
       channelId,
       signal,
@@ -610,56 +646,74 @@ export function useVoiceChannels({
         createPeerConnection(fromParticipantId, channelId);
       if (!entry || entry.pc.signalingState === "closed") return;
 
-      const pc = entry.pc;
-
-      try {
-        if (signal.kind === "description") {
-          const description = signal.description;
-          const readyForOffer =
-            !entry.makingOffer &&
-            (pc.signalingState === "stable" || entry.isSettingRemoteAnswerPending);
-          const offerCollision = description.type === "offer" && !readyForOffer;
-
-          entry.ignoreOffer = !entry.polite && offerCollision;
-          if (entry.ignoreOffer) return;
-
-          entry.isSettingRemoteAnswerPending = description.type === "answer";
-          await pc.setRemoteDescription(description);
-          entry.isSettingRemoteAnswerPending = false;
-
-          while (entry.pendingCandidates.length > 0) {
-            const queued = entry.pendingCandidates.shift()!;
-            await pc.addIceCandidate(queued).catch(() => {});
-          }
-
-          if (description.type === "offer") {
-            await pc.setLocalDescription();
-            if (pc.localDescription) {
-              sendRtcSignal(fromParticipantId, channelId, {
-                kind: "description",
-                description: {
-                  type: pc.localDescription.type,
-                  sdp: pc.localDescription.sdp,
-                },
-              });
-            }
-          }
-        } else if (signal.kind === "candidate") {
-          if (!pc.remoteDescription) {
-            if (entry.pendingCandidates.length < 64) {
-              entry.pendingCandidates.push(signal.candidate);
-            }
-            return;
-          }
-          try {
-            await pc.addIceCandidate(signal.candidate);
-          } catch (err) {
-            if (!entry.ignoreOffer) throw err;
-          }
+      entry.signalQueue = entry.signalQueue.then(async () => {
+        const pc = entry.pc;
+        if (pc.signalingState === "closed" || activeChannelIdRef.current !== channelId) {
+          return;
         }
-      } catch {
-        entry.isSettingRemoteAnswerPending = false;
-      }
+
+        try {
+          if (signal.kind === "description") {
+            if (entry.politeOfferTimer) {
+              window.clearTimeout(entry.politeOfferTimer);
+              entry.politeOfferTimer = null;
+            }
+
+            const description = signal.description;
+            const readyForOffer =
+              !entry.makingOffer &&
+              (pc.signalingState === "stable" || entry.isSettingRemoteAnswerPending);
+            const offerCollision = description.type === "offer" && !readyForOffer;
+
+            entry.ignoreOffer = !entry.polite && offerCollision;
+            if (entry.ignoreOffer) return;
+
+            if (offerCollision && entry.polite && pc.signalingState !== "stable") {
+              await pc.setLocalDescription({ type: "rollback" });
+            }
+
+            entry.isSettingRemoteAnswerPending = description.type === "answer";
+            await pc.setRemoteDescription(description);
+            entry.isSettingRemoteAnswerPending = false;
+
+            while (entry.pendingCandidates.length > 0) {
+              const queued = entry.pendingCandidates.shift()!;
+              await pc.addIceCandidate(queued).catch(() => {});
+            }
+
+            if (description.type === "offer") {
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              if (pc.localDescription) {
+                sendRtcSignal(fromParticipantId, channelId, {
+                  kind: "description",
+                  description: {
+                    type: pc.localDescription.type,
+                    sdp: pc.localDescription.sdp,
+                  },
+                });
+              }
+            }
+          } else if (signal.kind === "candidate") {
+            if (!pc.remoteDescription) {
+              if (entry.pendingCandidates.length < 64) {
+                entry.pendingCandidates.push(signal.candidate);
+              }
+              return;
+            }
+            try {
+              await pc.addIceCandidate(signal.candidate);
+            } catch (err) {
+              if (!entry.ignoreOffer) {
+                console.warn("[StreamChat RTC] addIceCandidate failed", err);
+              }
+            }
+          }
+        } catch (err) {
+          entry.isSettingRemoteAnswerPending = false;
+          console.warn("[StreamChat RTC] signaling error", err);
+        }
+      });
     };
 
     setRtcSignalHandler(handler);
@@ -1434,6 +1488,7 @@ export function useVoiceChannels({
         const entry = peersRef.current.get(peerId);
         if (entry) {
           if (entry.iceRestartTimer) window.clearTimeout(entry.iceRestartTimer);
+          if (entry.politeOfferTimer) window.clearTimeout(entry.politeOfferTimer);
           try {
             entry.vadSource?.disconnect();
             entry.pc.close();
