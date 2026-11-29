@@ -41,6 +41,7 @@ import type {
 } from "../../shared/types";
 import { evaluateDriftCorrection } from "../../shared/syncMath";
 import { ALLOWED_REACTIONS, convertSubtitlesToVtt } from "../../shared/validation";
+import { computeDuckedVolume, type DuckingLevel } from "../../shared/voiceMath";
 import { computeLocalFileFingerprint, formatTimecode } from "../lib/format";
 import { useHlsSource } from "../hooks/useHlsSource";
 import {
@@ -57,6 +58,10 @@ interface SyncedPlayerProps {
   reactions: RoomReaction[];
   unreadChatCount?: number;
   fullscreenChatSlot?: ReactNode;
+  voiceStripSlot?: ReactNode;
+  voiceOverlaySlot?: ReactNode;
+  duckingActive?: boolean;
+  duckingLevel?: DuckingLevel;
   mediaTimeRef: MutableRefObject<number>;
   computeExpectedTime: (state: RoomPlaybackState | null) => number;
   onHostPlay: (mediaTime: number) => void;
@@ -109,6 +114,10 @@ export function SyncedPlayer({
   reactions,
   unreadChatCount = 0,
   fullscreenChatSlot,
+  voiceStripSlot,
+  voiceOverlaySlot,
+  duckingActive = false,
+  duckingLevel = "off",
   mediaTimeRef,
   computeExpectedTime,
   onHostPlay,
@@ -281,13 +290,8 @@ export function SyncedPlayer({
     }
   }, [subtitleEnabled, subtitleVttUrl]);
 
-  // Apply & persist personal volume + mute independently per viewer
+  // Apply & persist personal volume + mute independently per viewer, with smooth Smart Audio Ducking
   useEffect(() => {
-    const video = videoRef.current;
-    if (video) {
-      video.volume = muted ? 0 : volume;
-      video.muted = muted;
-    }
     try {
       localStorage.setItem(VOLUME_STORAGE_KEY, String(Number(volume.toFixed(3))));
       localStorage.setItem(MUTED_STORAGE_KEY, muted ? "1" : "0");
@@ -295,6 +299,36 @@ export function SyncedPlayer({
       // ignore storage errors
     }
   }, [volume, muted]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    video.muted = muted;
+    const targetVol = muted ? 0 : computeDuckedVolume(volume, duckingActive, duckingLevel);
+
+    if (muted || Math.abs(video.volume - targetVol) < 0.01) {
+      video.volume = targetVol;
+      return;
+    }
+
+    const startVol = video.volume;
+    const startTs = performance.now();
+    const durationMs = duckingActive ? 160 : 320;
+    let rafId = 0;
+
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - startTs) / durationMs);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      video.volume = Math.min(1, Math.max(0, startVol + (targetVol - startVol) * eased));
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [volume, muted, duckingActive, duckingLevel]);
 
   // Fullscreen & mobile horizontal landscape listener
   useEffect(() => {
@@ -859,6 +893,9 @@ export function SyncedPlayer({
         onChange={(e) => void handleSubtitlePick(e)}
       />
 
+      {/* Collapsible Voice / Video Call Strip (Social Watch Mode) */}
+      {voiceStripSlot}
+
       {/* Main Video Stage */}
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black">
         <video
@@ -962,6 +999,9 @@ export function SyncedPlayer({
           onCloseShortcuts={() => setShortcutsOpen(false)}
           onCloseFullscreenChat={() => setFullscreenChatOpen(false)}
         />
+
+        {/* Voice / Video Call Focus Grid or Minimized Active Speaker Pill */}
+        {voiceOverlaySlot}
       </div>
 
       {/* Role-Honest Cinema Control Deck */}

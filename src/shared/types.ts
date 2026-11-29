@@ -106,6 +106,55 @@ export interface ChatMessage {
   createdAt: number;
 }
 
+export type VoiceChannelKind = "voice" | "video";
+
+export interface VoiceChannelInfo {
+  id: string;
+  name: string;
+  kind: VoiceChannelKind;
+  isDefault: boolean;
+  createdBy: string;
+  createdAt: number;
+}
+
+export interface VoiceMemberState {
+  participantId: string;
+  userId: string;
+  name: string;
+  role: ParticipantRole;
+  channelId: string;
+  muted: boolean;
+  deafened: boolean;
+  videoEnabled: boolean;
+  screenSharing: boolean;
+  speaking: boolean;
+  listenOnly: boolean;
+  joinedAt: number;
+}
+
+export type RtcSignalPayload =
+  | {
+      kind: "description";
+      description: {
+        type: "offer" | "answer" | "pranswer" | "rollback";
+        sdp?: string;
+      };
+    }
+  | {
+      kind: "candidate";
+      candidate: {
+        candidate: string;
+        sdpMid?: string | null;
+        sdpMLineIndex?: number | null;
+        usernameFragment?: string | null;
+      };
+    };
+
+export interface IceServersResponse {
+  iceServers: RTCIceServer[];
+  provider: "cloudflare-turn" | "stun";
+}
+
 // Client -> Server WebSocket Messages
 export type ClientWsMessage =
   | { type: "join"; name: string; hostToken?: string; clerkToken?: string }
@@ -147,7 +196,34 @@ export type ClientWsMessage =
     }
   | { type: "chat:send"; text: string; mediaTime: number }
   | { type: "chat:typing"; isTyping: boolean }
-  | { type: "reaction:send"; emoji: ReactionEmoji };
+  | { type: "reaction:send"; emoji: ReactionEmoji }
+  | { type: "voice:channel:create"; name: string; kind: VoiceChannelKind }
+  | { type: "voice:channel:delete"; channelId: string }
+  | {
+      type: "voice:join";
+      channelId: string;
+      muted: boolean;
+      deafened: boolean;
+      videoEnabled: boolean;
+      screenSharing: boolean;
+      listenOnly: boolean;
+    }
+  | { type: "voice:leave" }
+  | {
+      type: "voice:media";
+      muted: boolean;
+      deafened: boolean;
+      videoEnabled: boolean;
+      screenSharing: boolean;
+      speaking: boolean;
+      listenOnly: boolean;
+    }
+  | {
+      type: "rtc:signal";
+      targetParticipantId: string;
+      channelId: string;
+      signal: RtcSignalPayload;
+    };
 
 // Server -> Client WebSocket Messages
 export type ServerWsMessage =
@@ -159,6 +235,8 @@ export type ServerWsMessage =
       state: RoomPlaybackState;
       participants: ParticipantInfo[];
       messages: ChatMessage[];
+      voiceChannels: VoiceChannelInfo[];
+      voiceMembers: VoiceMemberState[];
       serverTs: number;
     }
   | {
@@ -174,4 +252,15 @@ export type ServerWsMessage =
   | { type: "typing"; participantId: string; name: string; isTyping: boolean }
   | { type: "presence"; event: "join" | "leave"; name: string; role: ParticipantRole }
   | { type: "reaction"; reaction: RoomReaction }
+  | {
+      type: "voice:state";
+      channels: VoiceChannelInfo[];
+      members: VoiceMemberState[];
+    }
+  | {
+      type: "rtc:signal";
+      fromParticipantId: string;
+      channelId: string;
+      signal: RtcSignalPayload;
+    }
   | { type: "error"; message: string };

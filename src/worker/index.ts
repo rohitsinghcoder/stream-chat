@@ -322,14 +322,72 @@ app.onError((err, c) => {
   return c.json({ error: "Internal server error" }, 500);
 });
 
+const DEFAULT_STUN_SERVERS: RTCIceServer[] = [
+  { urls: ["stun:stun.cloudflare.com:3478"] },
+  { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+];
+
 app.get("/api/health", async (c) => {
   await ensureDbReady(c.env.DB);
   return c.json({
     ok: true,
     service: "stream-chat",
     authConfigured: Boolean(c.env.CLERK_SECRET_KEY),
+    turnConfigured: Boolean(c.env.CF_TURN_KEY_ID && c.env.CF_TURN_API_TOKEN),
     timestamp: Date.now(),
   });
+});
+
+// Mint short-lived Cloudflare Realtime TURN credentials if configured, else return public STUN servers
+app.get("/api/rtc/ice-servers", async (c) => {
+  c.header("Cache-Control", "no-store");
+
+  const keyId = (c.env.CF_TURN_KEY_ID || "").trim();
+  const apiToken = (c.env.CF_TURN_API_TOKEN || "").trim();
+
+  if (keyId && apiToken) {
+    try {
+      const resp = await fetch(
+        `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ttl: 3600 }),
+        }
+      );
+
+      if (resp.ok) {
+        const data = (await resp.json()) as { iceServers?: RTCIceServer | RTCIceServer[] };
+        const servers = Array.isArray(data.iceServers)
+          ? data.iceServers
+          : data.iceServers
+            ? [data.iceServers]
+            : [];
+        if (servers.length > 0) {
+          return c.json({ iceServers: servers, provider: "cloudflare-turn" });
+        }
+      } else {
+        console.error(
+          JSON.stringify({
+            message: "cf_turn_credentials_http_error",
+            status: resp.status,
+          })
+        );
+      }
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          message: "cf_turn_credentials_failed",
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
+    }
+  }
+
+  return c.json({ iceServers: DEFAULT_STUN_SERVERS, provider: "stun" });
 });
 
 // List all videos in the screening library (never leaks owner secrets or delete token hashes)

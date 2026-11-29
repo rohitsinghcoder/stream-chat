@@ -1,4 +1,9 @@
-import type { RoomPlaybackState, VideoItem, VideoSourceType } from "../../shared/types";
+import type {
+  IceServersResponse,
+  RoomPlaybackState,
+  VideoItem,
+  VideoSourceType,
+} from "../../shared/types";
 
 export interface ActiveRoomSummary {
   code: string;
@@ -303,4 +308,27 @@ export async function fetchRoomSnapshot(code: string): Promise<{
     state?: RoomPlaybackState;
     participantCount: number;
   };
+}
+
+const FALLBACK_ICE_SERVERS: RTCIceServer[] = [
+  { urls: ["stun:stun.cloudflare.com:3478"] },
+  { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+];
+
+export async function fetchRtcIceServers(): Promise<IceServersResponse> {
+  try {
+    const res = await fetch("/api/rtc/ice-servers", { cache: "no-store" });
+    if (res.ok) {
+      const data = (await res.json()) as Partial<IceServersResponse>;
+      if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+        return {
+          iceServers: data.iceServers,
+          provider: data.provider === "cloudflare-turn" ? "cloudflare-turn" : "stun",
+        };
+      }
+    }
+  } catch {
+    // fall back to built-in STUN servers
+  }
+  return { iceServers: FALLBACK_ICE_SERVERS, provider: "stun" };
 }

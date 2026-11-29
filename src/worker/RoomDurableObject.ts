@@ -11,8 +11,12 @@ import type {
   RoomReaction,
   ServerWsMessage,
   VideoSourceType,
+  VoiceChannelInfo,
+  VoiceChannelKind,
+  VoiceMemberState,
 } from "../shared/types";
 import { parseClientWsMessage, parseLocalFileMeta } from "../shared/validation";
+import { MAX_CUSTOM_VOICE_CHANNELS } from "../shared/voiceMath";
 import { generateSecureHexToken, timingSafeEqualStrings, type WorkerEnv } from "./security";
 
 export interface RoomInitInput {
@@ -65,9 +69,31 @@ type MessageRow = {
   created_at: number;
 };
 
+type VoiceChannelRow = {
+  [key: string]: SqlStorageValue;
+  id: string;
+  name: string;
+  kind: string;
+  is_default: number;
+  created_by: string;
+  created_by_id: string;
+  created_at: number;
+};
+
+interface SocketVoiceState {
+  channelId: string;
+  muted: boolean;
+  deafened: boolean;
+  videoEnabled: boolean;
+  screenSharing: boolean;
+  speaking: boolean;
+  listenOnly: boolean;
+  joinedAt: number;
+}
+
 type SocketAttachment =
   | { joined: false }
-  | { joined: true; participant: ParticipantInfo };
+  | { joined: true; participant: ParticipantInfo; voice?: SocketVoiceState | null };
 
 interface SocketRateState {
   chatWindowStart: number;
@@ -76,6 +102,11 @@ interface SocketRateState {
   reactionCount: number;
   lastTypingTs: number;
   lastTelemetryTs: number;
+  voiceChannelCreateWindowStart: number;
+  voiceChannelCreateCount: number;
+  lastVoiceMediaTs: number;
+  rtcSignalWindowStart: number;
+  rtcSignalCount: number;
 }
 
 const IDLE_EXPIRE_MS = 12 * 60 * 60 * 1000; // 12 hours empty -> retire room in D1
@@ -132,7 +163,25 @@ export class RoomDurableObject extends DurableObject<WorkerEnv> {
       );
 
       CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS voice_channels (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'voice',
+        is_default INTEGER NOT NULL DEFAULT 0,
+        created_by TEXT NOT NULL DEFAULT 'System',
+        created_by_id TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL
+      );
     `);
+
+    // Seed default Discord-style voice & video channels once per room
+    this.ctx.storage.sql.exec(
+      `INSERT OR IGNORE INTO voice_channels (id, name, kind, is_default, created_by, created_by_id, created_at)
+       VALUES
+         ('lounge', 'Main Lounge', 'voice', 1, 'System', '', 1),
+         ('video-lounge', 'Video Lounge', 'video', 1, 'System', '', 2)`
+    );
 
     // Forward-migrate pre-existing room DO SQLite tables safely
     const cols = this.ctx.storage.sql
@@ -533,12 +582,14 @@ export class RoomDurableObject extends DurableObject<WorkerEnv> {
         const sockets = this.ctx.getWebSockets();
         let targetWs: WebSocket | null = null;
         let targetMeta: ParticipantInfo | null = null;
+        let targetVoice: SocketVoiceState | null = null;
 
         for (const s of sockets) {
           const att = s.deserializeAttachment() as SocketAttachment | null;
           if (att?.joined && att.participant.participantId === msg.targetParticipantId) {
             targetWs = s;
             targetMeta = att.participant;
+            targetVoice = att.voice ?? null;
             break;
           }
         }
@@ -548,8 +599,16 @@ export class RoomDurableObject extends DurableObject<WorkerEnv> {
         const nextHostToken = generateSecureHexToken(24);
         const demoted: ParticipantInfo = { ...participant, role: "viewer" };
         const promoted: ParticipantInfo = { ...targetMeta, role: "host" };
-        ws.serializeAttachment({ joined: true, participant: demoted } satisfies SocketAttachment);
-        targetWs.serializeAttachment({ joined: true, participant: promoted } satisfies SocketAttachment);
+        ws.serializeAttachment({
+          joined: true,
+          participant: demoted,
+          voice: attachment.voice ?? null,
+        } satisfies SocketAttachment);
+        targetWs.serializeAttachment({
+          joined: true,
+          participant: promoted,
+          voice: targetVoice,
+        } satisfies SocketAttachment);
 
         this.ctx.storage.sql.exec(
           `UPDATE room_state
@@ -565,6 +624,9 @@ export class RoomDurableObject extends DurableObject<WorkerEnv> {
         this.sendTo(ws, { type: "role", role: "viewer" });
         this.sendTo(targetWs, { type: "role", role: "host", hostToken: nextHostToken });
         this.broadcastParticipants(true);
+        if (attachment.voice || targetVoice) {
+          this.broadcastVoiceState();
+        }
         this.broadcastSync(promoted.name, "host handoff");
 
         const sys = this.appendSystemMessage(
@@ -602,7 +664,11 @@ export class RoomDurableObject extends DurableObject<WorkerEnv> {
         syncStatus: msg.syncStatus,
         buffering: msg.buffering,
       };
-      ws.serializeAttachment({ joined: true, participant: updated } satisfies SocketAttachment);
+      ws.serializeAttachment({
+        joined: true,
+        participant: updated,
+        voice: attachment.voice ?? null,
+      } satisfies SocketAttachment);
 
       const state = this.rowToState(row);
       if (state.bufferingPolicy === "strict") {
@@ -704,6 +770,208 @@ export class RoomDurableObject extends DurableObject<WorkerEnv> {
         name: participant.name,
         isTyping: msg.isTyping,
       });
+      return;
+    }
+
+    // 8. Discord-style Voice & Video Channels + WebRTC Signaling Relay
+    if (msg.type === "voice:channel:create") {
+      const bucket = this.getRateState(ws, now);
+      if (now - bucket.voiceChannelCreateWindowStart > 30_000) {
+        bucket.voiceChannelCreateWindowStart = now;
+        bucket.voiceChannelCreateCount = 0;
+      }
+      bucket.voiceChannelCreateCount += 1;
+      if (bucket.voiceChannelCreateCount > 4) {
+        this.sendTo(ws, { type: "error", message: "Slow down—too many channels created." });
+        return;
+      }
+
+      const existing = this.readVoiceChannels();
+      const customCount = existing.filter((c) => !c.isDefault).length;
+      if (customCount >= MAX_CUSTOM_VOICE_CHANNELS) {
+        this.sendTo(ws, {
+          type: "error",
+          message: `Channel limit reached (max ${MAX_CUSTOM_VOICE_CHANNELS} custom channels).`,
+        });
+        return;
+      }
+
+      const channelId = `ch_${crypto.randomUUID().slice(0, 8)}`;
+      this.ctx.storage.sql.exec(
+        `INSERT INTO voice_channels (id, name, kind, is_default, created_by, created_by_id, created_at)
+         VALUES (?, ?, ?, 0, ?, ?, ?)`,
+        channelId,
+        msg.name,
+        msg.kind,
+        participant.name,
+        participant.userId,
+        now
+      );
+
+      this.broadcastVoiceState();
+      const sys = this.appendSystemMessage(
+        `${participant.name} created ${msg.kind === "video" ? "video" : "voice"} channel "${msg.name}"`,
+        this.computeLiveMediaTime(this.rowToState(row))
+      );
+      this.broadcast({ type: "chat", message: sys });
+      return;
+    }
+
+    if (msg.type === "voice:channel:delete") {
+      const rows = this.ctx.storage.sql
+        .exec<VoiceChannelRow>("SELECT * FROM voice_channels WHERE id = ?", msg.channelId)
+        .toArray();
+      const targetChannel = rows[0];
+      if (!targetChannel) return;
+
+      if (targetChannel.is_default === 1) {
+        this.sendTo(ws, { type: "error", message: "Default room channels cannot be deleted." });
+        return;
+      }
+
+      const canDelete =
+        participant.role === "host" ||
+        (Boolean(targetChannel.created_by_id) &&
+          targetChannel.created_by_id === participant.userId);
+      if (!canDelete) {
+        this.sendTo(ws, {
+          type: "error",
+          message: "Only the room host or channel creator can delete this channel.",
+        });
+        return;
+      }
+
+      this.ctx.storage.sql.exec("DELETE FROM voice_channels WHERE id = ?", msg.channelId);
+
+      // Cleanly remove anyone currently connected to the deleted channel
+      for (const s of this.ctx.getWebSockets()) {
+        const att = s.deserializeAttachment() as SocketAttachment | null;
+        if (att?.joined && att.voice?.channelId === msg.channelId) {
+          s.serializeAttachment({
+            joined: true,
+            participant: att.participant,
+            voice: null,
+          } satisfies SocketAttachment);
+        }
+      }
+
+      this.broadcastVoiceState();
+      return;
+    }
+
+    if (msg.type === "voice:join") {
+      const exists = this.ctx.storage.sql
+        .exec<{ id: string }>("SELECT id FROM voice_channels WHERE id = ?", msg.channelId)
+        .toArray();
+      if (exists.length === 0) {
+        this.sendTo(ws, { type: "error", message: "Voice channel no longer exists." });
+        return;
+      }
+
+      const nextVoice: SocketVoiceState = {
+        channelId: msg.channelId,
+        muted: msg.muted || msg.deafened || msg.listenOnly,
+        deafened: msg.deafened,
+        videoEnabled: msg.videoEnabled,
+        screenSharing: msg.screenSharing,
+        speaking: false,
+        listenOnly: msg.listenOnly,
+        joinedAt:
+          attachment.voice?.channelId === msg.channelId ? attachment.voice.joinedAt : now,
+      };
+
+      ws.serializeAttachment({
+        joined: true,
+        participant,
+        voice: nextVoice,
+      } satisfies SocketAttachment);
+
+      this.broadcastVoiceState();
+      return;
+    }
+
+    if (msg.type === "voice:leave") {
+      if (!attachment.voice) return;
+      ws.serializeAttachment({
+        joined: true,
+        participant,
+        voice: null,
+      } satisfies SocketAttachment);
+      this.broadcastVoiceState();
+      return;
+    }
+
+    if (msg.type === "voice:media") {
+      const current = attachment.voice;
+      if (!current) return;
+
+      const bucket = this.getRateState(ws, now);
+      const nextMuted = msg.muted || msg.deafened || msg.listenOnly;
+      const nextSpeaking = nextMuted ? false : msg.speaking;
+
+      const structuralChange =
+        current.muted !== nextMuted ||
+        current.deafened !== msg.deafened ||
+        current.videoEnabled !== msg.videoEnabled ||
+        current.screenSharing !== msg.screenSharing ||
+        current.listenOnly !== msg.listenOnly;
+
+      if (!structuralChange && current.speaking === nextSpeaking) {
+        return;
+      }
+      if (!structuralChange && now - bucket.lastVoiceMediaTs < 80) {
+        return;
+      }
+      bucket.lastVoiceMediaTs = now;
+
+      ws.serializeAttachment({
+        joined: true,
+        participant,
+        voice: {
+          ...current,
+          muted: nextMuted,
+          deafened: msg.deafened,
+          videoEnabled: msg.videoEnabled,
+          screenSharing: msg.screenSharing,
+          speaking: nextSpeaking,
+          listenOnly: msg.listenOnly,
+        },
+      } satisfies SocketAttachment);
+
+      this.broadcastVoiceState();
+      return;
+    }
+
+    if (msg.type === "rtc:signal") {
+      const current = attachment.voice;
+      if (!current || current.channelId !== msg.channelId) {
+        return;
+      }
+      if (msg.targetParticipantId === participant.participantId) {
+        return;
+      }
+
+      const bucket = this.getRateState(ws, now);
+      if (now - bucket.rtcSignalWindowStart > 5000) {
+        bucket.rtcSignalWindowStart = now;
+        bucket.rtcSignalCount = 0;
+      }
+      bucket.rtcSignalCount += 1;
+      if (bucket.rtcSignalCount > 300) {
+        return;
+      }
+
+      const target = this.findSocketByParticipantId(msg.targetParticipantId);
+      if (!target || target.attachment.voice?.channelId !== msg.channelId) {
+        return;
+      }
+
+      this.sendTo(target.ws, {
+        type: "rtc:signal",
+        fromParticipantId: participant.participantId,
+        channelId: msg.channelId,
+        signal: msg.signal,
+      });
     }
   }
 
@@ -764,11 +1032,13 @@ export class RoomDurableObject extends DurableObject<WorkerEnv> {
       joinedAt: Date.now(),
     };
 
-    ws.serializeAttachment({ joined: true, participant } satisfies SocketAttachment);
+    ws.serializeAttachment({ joined: true, participant, voice: null } satisfies SocketAttachment);
 
     const state = this.rowToState(row);
     const messages = this.readRecentMessages();
     const participants = this.getParticipants();
+    const voiceChannels = this.readVoiceChannels();
+    const voiceMembers = this.getVoiceMembers();
 
     this.sendTo(ws, {
       type: "welcome",
@@ -777,6 +1047,8 @@ export class RoomDurableObject extends DurableObject<WorkerEnv> {
       state,
       participants,
       messages,
+      voiceChannels,
+      voiceMembers,
       serverTs: Date.now(),
     });
 
@@ -821,6 +1093,16 @@ export class RoomDurableObject extends DurableObject<WorkerEnv> {
     });
 
     this.broadcast({ type: "participants", participants: remaining });
+    if (attachment.voice) {
+      const remainingVoice = this.getVoiceMembers().filter(
+        (m) => m.participantId !== meta.participantId
+      );
+      this.broadcast({
+        type: "voice:state",
+        channels: this.readVoiceChannels(),
+        members: remainingVoice,
+      });
+    }
     this.broadcast({
       type: "presence",
       event: "leave",
@@ -1049,6 +1331,68 @@ export class RoomDurableObject extends DurableObject<WorkerEnv> {
     });
   }
 
+  private readVoiceChannels(): VoiceChannelInfo[] {
+    const rows = this.ctx.storage.sql
+      .exec<VoiceChannelRow>(
+        `SELECT id, name, kind, is_default, created_by, created_by_id, created_at
+         FROM voice_channels
+         ORDER BY is_default DESC, created_at ASC`
+      )
+      .toArray();
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      kind: (r.kind === "video" ? "video" : "voice") as VoiceChannelKind,
+      isDefault: r.is_default === 1,
+      createdBy: r.created_by,
+      createdAt: r.created_at,
+    }));
+  }
+
+  private getVoiceMembers(): VoiceMemberState[] {
+    const members: VoiceMemberState[] = [];
+    for (const s of this.ctx.getWebSockets()) {
+      const att = s.deserializeAttachment() as SocketAttachment | null;
+      if (att?.joined && att.voice) {
+        members.push({
+          participantId: att.participant.participantId,
+          userId: att.participant.userId,
+          name: att.participant.name,
+          role: att.participant.role,
+          channelId: att.voice.channelId,
+          muted: att.voice.muted,
+          deafened: att.voice.deafened,
+          videoEnabled: att.voice.videoEnabled,
+          screenSharing: att.voice.screenSharing,
+          speaking: att.voice.speaking,
+          listenOnly: att.voice.listenOnly,
+          joinedAt: att.voice.joinedAt,
+        });
+      }
+    }
+    return members.sort((a, b) => a.joinedAt - b.joinedAt);
+  }
+
+  private findSocketByParticipantId(
+    participantId: string
+  ): { ws: WebSocket; attachment: Extract<SocketAttachment, { joined: true }> } | null {
+    for (const s of this.ctx.getWebSockets()) {
+      const att = s.deserializeAttachment() as SocketAttachment | null;
+      if (att?.joined && att.participant.participantId === participantId) {
+        return { ws: s, attachment: att };
+      }
+    }
+    return null;
+  }
+
+  private broadcastVoiceState() {
+    this.broadcast({
+      type: "voice:state",
+      channels: this.readVoiceChannels(),
+      members: this.getVoiceMembers(),
+    });
+  }
+
   private getRateState(ws: WebSocket, now: number): SocketRateState {
     let bucket = this.rateState.get(ws);
     if (!bucket) {
@@ -1059,6 +1403,11 @@ export class RoomDurableObject extends DurableObject<WorkerEnv> {
         reactionCount: 0,
         lastTypingTs: 0,
         lastTelemetryTs: 0,
+        voiceChannelCreateWindowStart: now,
+        voiceChannelCreateCount: 0,
+        lastVoiceMediaTs: 0,
+        rtcSignalWindowStart: now,
+        rtcSignalCount: 0,
       };
       this.rateState.set(ws, bucket);
     }

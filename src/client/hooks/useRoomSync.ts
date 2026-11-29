@@ -9,10 +9,20 @@ import type {
   ReactionEmoji,
   RoomPlaybackState,
   RoomReaction,
+  RtcSignalPayload,
   ServerWsMessage,
   SyncStatus,
   VideoSourceType,
+  VoiceChannelInfo,
+  VoiceChannelKind,
+  VoiceMemberState,
 } from "../../shared/types";
+
+export type IncomingRtcSignalHandler = (payload: {
+  fromParticipantId: string;
+  channelId: string;
+  signal: RtcSignalPayload;
+}) => void;
 import { MonotonicClockEstimator, computeExpectedMediaTime } from "../../shared/syncMath";
 import { clearHostToken, rememberRecentRoom, saveHostToken } from "../lib/api";
 
@@ -40,12 +50,18 @@ export function useRoomSync({
   const [roomState, setRoomState] = useState<RoomPlaybackState | null>(null);
   const [participants, setParticipants] = useState<ParticipantInfo[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [voiceChannels, setVoiceChannels] = useState<VoiceChannelInfo[]>([]);
+  const [voiceMembers, setVoiceMembers] = useState<VoiceMemberState[]>([]);
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
   const [reactions, setReactions] = useState<RoomReaction[]>([]);
   const [rttMs, setRttMs] = useState<number>(0);
   const [lastActionNotice, setLastActionNotice] = useState<string>("");
 
   const wsRef = useRef<WebSocket | null>(null);
+  const rtcSignalHandlerRef = useRef<IncomingRtcSignalHandler | null>(null);
+  const setRtcSignalHandler = useCallback((handler: IncomingRtcSignalHandler | null) => {
+    rtcSignalHandlerRef.current = handler;
+  }, []);
   const clockRef = useRef<MonotonicClockEstimator>(new MonotonicClockEstimator());
   const reconnectTimerRef = useRef<number | null>(null);
   const pingIntervalRef = useRef<number | null>(null);
@@ -183,7 +199,24 @@ export function useRoomSync({
           setRoomState(msg.state);
           setParticipants(msg.participants);
           setMessages(msg.messages);
+          setVoiceChannels(msg.voiceChannels || []);
+          setVoiceMembers(msg.voiceMembers || []);
           clockRef.current.seedFromServerTs(msg.serverTs, performance.now());
+          return;
+        }
+
+        if (msg.type === "voice:state") {
+          setVoiceChannels(msg.channels);
+          setVoiceMembers(msg.members);
+          return;
+        }
+
+        if (msg.type === "rtc:signal") {
+          rtcSignalHandlerRef.current?.({
+            fromParticipantId: msg.fromParticipantId,
+            channelId: msg.channelId,
+            signal: msg.signal,
+          });
           return;
         }
 
@@ -394,6 +427,42 @@ export function useRoomSync({
     (emoji: ReactionEmoji) => send({ type: "reaction:send", emoji }),
     [send]
   );
+  const createVoiceChannel = useCallback(
+    (name: string, kind: VoiceChannelKind) => send({ type: "voice:channel:create", name, kind }),
+    [send]
+  );
+  const deleteVoiceChannel = useCallback(
+    (channelId: string) => send({ type: "voice:channel:delete", channelId }),
+    [send]
+  );
+  const sendVoiceJoin = useCallback(
+    (payload: {
+      channelId: string;
+      muted: boolean;
+      deafened: boolean;
+      videoEnabled: boolean;
+      screenSharing: boolean;
+      listenOnly: boolean;
+    }) => send({ type: "voice:join", ...payload }),
+    [send]
+  );
+  const sendVoiceLeave = useCallback(() => send({ type: "voice:leave" }), [send]);
+  const sendVoiceMedia = useCallback(
+    (payload: {
+      muted: boolean;
+      deafened: boolean;
+      videoEnabled: boolean;
+      screenSharing: boolean;
+      speaking: boolean;
+      listenOnly: boolean;
+    }) => send({ type: "voice:media", ...payload }),
+    [send]
+  );
+  const sendRtcSignal = useCallback(
+    (targetParticipantId: string, channelId: string, signal: RtcSignalPayload) =>
+      send({ type: "rtc:signal", targetParticipantId, channelId, signal }),
+    [send]
+  );
 
   return {
     connectionState,
@@ -403,6 +472,8 @@ export function useRoomSync({
     roomState,
     participants,
     messages,
+    voiceChannels,
+    voiceMembers,
     typingUsers,
     reactions,
     rttMs,
@@ -425,5 +496,12 @@ export function useRoomSync({
     sendChat,
     sendTyping,
     sendReaction,
+    createVoiceChannel,
+    deleteVoiceChannel,
+    sendVoiceJoin,
+    sendVoiceLeave,
+    sendVoiceMedia,
+    sendRtcSignal,
+    setRtcSignalHandler,
   };
 }

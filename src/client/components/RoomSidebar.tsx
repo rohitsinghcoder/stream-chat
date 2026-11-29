@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowDown, Crown, MessageSquare, Send, Users } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ArrowDown, Crown, Headphones, MessageSquare, Send, Users } from "lucide-react";
 import type { ChatMessage, ParticipantInfo, ParticipantRole } from "../../shared/types";
 import { formatTimecode } from "../lib/format";
 import { useTheme } from "../context/ThemeContext";
+
+export type SidebarTab = "chat" | "channels" | "people";
 
 interface RoomSidebarProps {
   messages: ChatMessage[];
@@ -12,6 +14,12 @@ interface RoomSidebarProps {
   myRole: ParticipantRole;
   getMediaTime: () => number;
   compact?: boolean;
+  activeTab?: SidebarTab;
+  onTabChange?: (tab: SidebarTab) => void;
+  activeVoiceCount?: number;
+  isInVoice?: boolean;
+  channelsSlot?: ReactNode;
+  voiceDockSlot?: ReactNode;
   onSendChat: (text: string, mediaTime: number) => void;
   onSendTyping: (isTyping: boolean) => void;
   onHandoffHost: (targetParticipantId: string) => void;
@@ -42,13 +50,24 @@ export function RoomSidebar({
   myRole,
   getMediaTime,
   compact = false,
+  activeTab,
+  onTabChange,
+  activeVoiceCount = 0,
+  isInVoice = false,
+  channelsSlot,
+  voiceDockSlot,
   onSendChat,
   onSendTyping,
   onHandoffHost,
   onSeekToTimestamp,
 }: RoomSidebarProps) {
   const { isLight } = useTheme();
-  const [tab, setTab] = useState<"chat" | "people">("chat");
+  const [internalTab, setInternalTab] = useState<SidebarTab>("chat");
+  const tab = activeTab ?? internalTab;
+  const setTab = (next: SidebarTab) => {
+    if (onTabChange) onTabChange(next);
+    else setInternalTab(next);
+  };
   const [draft, setDraft] = useState("");
   const [unreadCount, setUnreadCount] = useState(0);
   const [showJumpBottom, setShowJumpBottom] = useState(false);
@@ -151,7 +170,7 @@ export function RoomSidebar({
 
   const shellClass = compact
     ? "relative flex h-full w-full min-w-0 flex-col overflow-hidden bg-transparent"
-    : "relative flex h-[340px] w-full min-w-0 shrink-0 flex-col overflow-hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:h-auto lg:w-[296px] xl:w-[336px] lg:border-t-0 lg:border-l";
+    : "relative flex h-[46dvh] min-h-[280px] max-h-[440px] w-full min-w-0 shrink-0 flex-col overflow-hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:h-auto lg:max-h-none lg:w-[296px] xl:w-[336px] lg:border-t-0 lg:border-l";
 
   return (
     <aside className={shellClass}>
@@ -169,18 +188,22 @@ export function RoomSidebar({
 
       {/* Tabs Header (hidden in compact fullscreen chat overlay to maximize message area) */}
       {!compact && (
-        <div className="grid grid-cols-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div
+          className={`grid border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] ${
+            channelsSlot ? "grid-cols-3" : "grid-cols-2"
+          }`}
+        >
           <button
             type="button"
             onClick={() => setTab("chat")}
-            className={`flex h-11 items-center justify-center gap-2 border-b-2 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`flex h-11 items-center justify-center gap-1.5 border-b-2 px-1 text-xs font-semibold transition-colors cursor-pointer ${
               tab === "chat"
                 ? "border-[var(--accent-amber)] text-[var(--text-primary)]"
                 : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <MessageSquare className="h-3.5 w-3.5" />
-            <span>Room Chat</span>
+            <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+            <span>Chat</span>
             {unreadCount > 0 && (
               <span className="font-mono-tabular rounded-full bg-[var(--accent-amber)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-ink)]">
                 {unreadCount}
@@ -188,18 +211,43 @@ export function RoomSidebar({
             )}
           </button>
 
+          {channelsSlot && (
+            <button
+              type="button"
+              onClick={() => setTab("channels")}
+              className={`flex h-11 items-center justify-center gap-1.5 border-b-2 px-1 text-xs font-semibold transition-colors cursor-pointer ${
+                tab === "channels"
+                  ? "border-[var(--accent-amber)] text-[var(--text-primary)]"
+                  : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Headphones
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  isInVoice ? "text-[var(--sync-green)]" : ""
+                }`}
+              />
+              <span>Channels</span>
+              {activeVoiceCount > 0 && (
+                <span className="font-mono-tabular inline-flex items-center gap-1 rounded-full bg-[var(--sync-green)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--sync-green-text)]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--sync-green)]" />
+                  {activeVoiceCount}
+                </span>
+              )}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setTab("people")}
-            className={`flex h-11 items-center justify-center gap-2 border-b-2 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`flex h-11 items-center justify-center gap-1.5 border-b-2 px-1 text-xs font-semibold transition-colors cursor-pointer ${
               tab === "people"
                 ? "border-[var(--accent-amber)] text-[var(--text-primary)]"
                 : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <Users className="h-3.5 w-3.5" />
-            <span>Audience</span>
-            <span className="font-mono-tabular rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
+            <Users className="h-3.5 w-3.5 shrink-0" />
+            <span>Room</span>
+            <span className="font-mono-tabular rounded-full bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
               {participants.length}
             </span>
           </button>
@@ -335,7 +383,11 @@ export function RoomSidebar({
           </div>
 
           {/* Typing Indicator & Composer */}
-          <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-3">
+          <div
+            className={`border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-3 pt-2.5 ${
+              voiceDockSlot ? "pb-2.5" : "pb-[max(0.625rem,env(safe-area-inset-bottom))]"
+            }`}
+          >
             {activeTypers.length > 0 && (
               <p className="mb-1.5 truncate text-[11px] text-[var(--text-muted)]">
                 {activeTypers.join(", ")} {activeTypers.length === 1 ? "is" : "are"} typing…
@@ -363,6 +415,9 @@ export function RoomSidebar({
           </div>
         </>
       )}
+
+      {/* DISCORD-STYLE VOICE & VIDEO CHANNELS TAB */}
+      {!compact && tab === "channels" && channelsSlot}
 
       {/* AUDIENCE / LIVE SYNC TELEMETRY TAB */}
       {!compact && tab === "people" && (
@@ -425,6 +480,9 @@ export function RoomSidebar({
           </div>
         </div>
       )}
+
+      {/* Persistent Discord-style Voice Connected Dock across all sidebar tabs */}
+      {voiceDockSlot}
     </aside>
   );
 }

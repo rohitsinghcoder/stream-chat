@@ -5,6 +5,8 @@ export interface WorkerEnv {
   ROOMS: DurableObjectNamespace<RoomDurableObject>;
   CLERK_SECRET_KEY?: string;
   CLERK_PUBLISHABLE_KEY?: string;
+  CF_TURN_KEY_ID?: string;
+  CF_TURN_API_TOKEN?: string;
 }
 
 const encoder = new TextEncoder();

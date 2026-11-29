@@ -3,9 +3,12 @@ import type {
   ClientWsMessage,
   LocalFileFingerprint,
   ReactionEmoji,
+  RtcSignalPayload,
   SyncStatus,
   VideoSourceType,
+  VoiceChannelKind,
 } from "./types";
+import { sanitizeVoiceChannelName } from "./voiceMath";
 
 export const ALLOWED_REACTIONS: readonly ReactionEmoji[] = ["🔥", "😂", "😱", "❤️", "👏", "🍿"];
 const REACTION_SET = new Set<string>(ALLOWED_REACTIONS);
@@ -17,8 +20,12 @@ const VALID_SYNC_STATUSES = new Set<string>([
   "buffering",
   "local-missing",
 ]);
+const VALID_SDP_TYPES = new Set<string>(["offer", "answer", "pranswer", "rollback"]);
 
-export const MAX_WS_PAYLOAD_BYTES = 8 * 1024;
+// 32 KB cap accommodates full WebRTC SDP offers/answers (audio + video + simulcast/RTX codecs)
+export const MAX_WS_PAYLOAD_BYTES = 32 * 1024;
+export const MAX_SDP_CHARS = 28 * 1024;
+export const MAX_ICE_CANDIDATE_CHARS = 2048;
 export const MAX_DATA_POSTER_CHARS = 140_000; // ~100 KB base64 JPEG cap
 
 export function sanitizeRoomCode(raw: string): string {
@@ -89,6 +96,63 @@ export function parseLocalFileMeta(v: unknown): LocalFileFingerprint | null {
   const durationSec = finiteNonNeg(obj.durationSec, 0);
   if (!fileName || !hash) return null;
   return { fileName, sizeBytes, durationSec, hash };
+}
+
+function parseRtcSignal(v: unknown): RtcSignalPayload | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const obj = v as Record<string, unknown>;
+
+  if (obj.kind === "description") {
+    const desc = obj.description;
+    if (!desc || typeof desc !== "object" || Array.isArray(desc)) return null;
+    const d = desc as Record<string, unknown>;
+    const descType = typeof d.type === "string" ? d.type : "";
+    if (!VALID_SDP_TYPES.has(descType)) return null;
+    const sdp = typeof d.sdp === "string" ? d.sdp : undefined;
+    if (sdp !== undefined && sdp.length > MAX_SDP_CHARS) return null;
+    return {
+      kind: "description",
+      description: {
+        type: descType as "offer" | "answer" | "pranswer" | "rollback",
+        ...(sdp !== undefined ? { sdp } : {}),
+      },
+    };
+  }
+
+  if (obj.kind === "candidate") {
+    const cand = obj.candidate;
+    if (!cand || typeof cand !== "object" || Array.isArray(cand)) return null;
+    const c = cand as Record<string, unknown>;
+    if (typeof c.candidate !== "string" || c.candidate.length > MAX_ICE_CANDIDATE_CHARS) {
+      return null;
+    }
+    const sdpMid =
+      c.sdpMid === null || c.sdpMid === undefined
+        ? null
+        : typeof c.sdpMid === "string"
+          ? c.sdpMid.slice(0, 64)
+          : null;
+    const sdpMLineIndex =
+      typeof c.sdpMLineIndex === "number" &&
+      Number.isInteger(c.sdpMLineIndex) &&
+      c.sdpMLineIndex >= 0 &&
+      c.sdpMLineIndex <= 128
+        ? c.sdpMLineIndex
+        : null;
+    const usernameFragment =
+      typeof c.usernameFragment === "string" ? c.usernameFragment.slice(0, 128) : null;
+    return {
+      kind: "candidate",
+      candidate: {
+        candidate: c.candidate,
+        sdpMid,
+        sdpMLineIndex,
+        usernameFragment,
+      },
+    };
+  }
+
+  return null;
 }
 
 export function parseClientWsMessage(raw: string): ClientWsMessage | null {
@@ -222,6 +286,54 @@ export function parseClientWsMessage(raw: string): ClientWsMessage | null {
       const emoji = String(obj.emoji || "");
       if (!REACTION_SET.has(emoji)) return null;
       return { type: "reaction:send", emoji: emoji as ReactionEmoji };
+    }
+    case "voice:channel:create": {
+      const name = sanitizeVoiceChannelName(typeof obj.name === "string" ? obj.name : "");
+      if (!name) return null;
+      const kind: VoiceChannelKind = obj.kind === "video" ? "video" : "voice";
+      return { type: "voice:channel:create", name, kind };
+    }
+    case "voice:channel:delete": {
+      const channelId = cleanString(obj.channelId, 48).replace(/[^a-zA-Z0-9_-]/g, "");
+      if (!channelId) return null;
+      return { type: "voice:channel:delete", channelId };
+    }
+    case "voice:join": {
+      const channelId = cleanString(obj.channelId, 48).replace(/[^a-zA-Z0-9_-]/g, "");
+      if (!channelId) return null;
+      return {
+        type: "voice:join",
+        channelId,
+        muted: Boolean(obj.muted),
+        deafened: Boolean(obj.deafened),
+        videoEnabled: Boolean(obj.videoEnabled),
+        screenSharing: Boolean(obj.screenSharing),
+        listenOnly: Boolean(obj.listenOnly),
+      };
+    }
+    case "voice:leave":
+      return { type: "voice:leave" };
+    case "voice:media":
+      return {
+        type: "voice:media",
+        muted: Boolean(obj.muted),
+        deafened: Boolean(obj.deafened),
+        videoEnabled: Boolean(obj.videoEnabled),
+        screenSharing: Boolean(obj.screenSharing),
+        speaking: Boolean(obj.speaking),
+        listenOnly: Boolean(obj.listenOnly),
+      };
+    case "rtc:signal": {
+      const targetParticipantId = cleanString(obj.targetParticipantId, 40);
+      const channelId = cleanString(obj.channelId, 48).replace(/[^a-zA-Z0-9_-]/g, "");
+      const signal = parseRtcSignal(obj.signal);
+      if (!targetParticipantId || !channelId || !signal) return null;
+      return {
+        type: "rtc:signal",
+        targetParticipantId,
+        channelId,
+        signal,
+      };
     }
     default:
       return null;

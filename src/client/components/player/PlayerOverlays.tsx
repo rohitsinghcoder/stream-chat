@@ -294,6 +294,7 @@ export function PlayerOverlays({
                 { key: "F", desc: "Toggle fullscreen" },
                 { key: "C", desc: "Toggle loaded subtitles" },
                 { key: "P", desc: "Picture-in-Picture" },
+                { key: "V", desc: "Push-to-Talk (when enabled in Voice)" },
                 { key: "?", desc: "Show / hide shortcuts" },
               ].map((row) => (
                 <div

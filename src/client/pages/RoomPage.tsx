@@ -8,16 +8,22 @@ import {
   ExternalLink,
   Film,
   Globe,
+  Headphones,
   ListPlus,
   Lock,
+  Mic,
+  MicOff,
   Moon,
   PanelRightClose,
   PanelRightOpen,
+  PhoneOff,
   Play,
   Share2,
   SkipForward,
   Sun,
   Trash2,
+  Video,
+  VideoOff,
   Wifi,
   X,
 } from "lucide-react";
@@ -32,9 +38,14 @@ import {
 } from "../lib/api";
 import { useTheme } from "../context/ThemeContext";
 import { useRoomSync } from "../hooks/useRoomSync";
+import { useVoiceChannels } from "../hooks/useVoiceChannels";
 import { SyncedPlayer } from "../components/SyncedPlayer";
-import { RoomSidebar } from "../components/RoomSidebar";
+import { RoomSidebar, type SidebarTab } from "../components/RoomSidebar";
 import { ThemeDropdown } from "../components/ThemeDropdown";
+import { RemoteAudioRack } from "../components/voice/RemoteAudioRack";
+import { VoiceChannelsPanel } from "../components/voice/VoiceChannelsPanel";
+import { VoiceDock, type CallStageMode } from "../components/voice/VoiceDock";
+import { VoiceCallStage } from "../components/voice/VoiceCallStage";
 
 interface RoomPageProps {
   userDisplayName: string;
@@ -73,6 +84,8 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
         window.innerHeight <= 540
       )
   );
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("chat");
+  const [callStageMode, setCallStageMode] = useState<CallStageMode>("strip");
   const [collapsedUnread, setCollapsedUnread] = useState(0);
   const [dimBooth, setDimBooth] = useState<boolean>(() => {
     try {
@@ -219,6 +232,41 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
     clerkToken,
     enabled: !checkingRoom && !notFoundError && hasEntered && Boolean(joinedName) && clerkReady,
   });
+
+  const voice = useVoiceChannels({
+    myParticipantId: sync.participantId,
+    voiceChannels: sync.voiceChannels,
+    voiceMembers: sync.voiceMembers,
+    sendVoiceJoin: sync.sendVoiceJoin,
+    sendVoiceLeave: sync.sendVoiceLeave,
+    sendVoiceMedia: sync.sendVoiceMedia,
+    sendRtcSignal: sync.sendRtcSignal,
+    setRtcSignalHandler: sync.setRtcSignalHandler,
+  });
+
+  const handleJoinVoiceChannel = useCallback(
+    (channelId: string, options?: { withVideo?: boolean }) => {
+      if (callStageMode === "minimized") {
+        setCallStageMode("strip");
+      }
+      void voice.joinChannel(channelId, options);
+    },
+    [callStageMode, voice]
+  );
+
+  const handleToggleCameraWithStage = useCallback(() => {
+    if (!voice.videoEnabled && callStageMode === "minimized") {
+      setCallStageMode("strip");
+    }
+    void voice.toggleCamera();
+  }, [callStageMode, voice]);
+
+  const handleToggleScreenWithStage = useCallback(() => {
+    if (!voice.screenSharing && callStageMode === "minimized") {
+      setCallStageMode("strip");
+    }
+    void voice.toggleScreenShare();
+  }, [callStageMode, voice]);
 
   // Track unread chat messages while sidebar is collapsed
   useEffect(() => {
@@ -370,6 +418,93 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
     );
   }
 
+  const totalVoiceCount = sync.voiceMembers.length;
+  const connectedPeerCount = Math.max(0, voice.activeChannelMembers.length - 1);
+  const activeVideoCount = voice.activeChannelMembers.filter(
+    (m) => m.videoEnabled || m.screenSharing
+  ).length;
+
+  const channelsPanelElement = (
+    <VoiceChannelsPanel
+      channels={sync.voiceChannels}
+      members={sync.voiceMembers}
+      activeChannelId={voice.activeChannelId}
+      joiningChannelId={voice.joiningChannelId}
+      myParticipantId={sync.participantId}
+      myRole={sync.role}
+      speakingParticipantIds={voice.speakingParticipantIds}
+      listenOnly={voice.listenOnly}
+      voiceNotice={voice.voiceNotice}
+      peerVolumes={voice.peerVolumes}
+      locallyMutedPeers={voice.locallyMutedPeers}
+      onJoinChannel={handleJoinVoiceChannel}
+      onCreateChannel={sync.createVoiceChannel}
+      onDeleteChannel={sync.deleteVoiceChannel}
+      onSetPeerVolume={voice.setPeerVolume}
+      onToggleLocalPeerMute={voice.toggleLocalPeerMute}
+      onRetryMic={() => void voice.retryEnableMic()}
+      onDismissNotice={voice.clearVoiceNotice}
+    />
+  );
+
+  const voiceDockElement = voice.activeChannel ? (
+    <VoiceDock
+      activeChannel={voice.activeChannel}
+      connectedPeerCount={connectedPeerCount}
+      activeVideoCount={activeVideoCount}
+      muted={voice.muted}
+      deafened={voice.deafened}
+      videoEnabled={voice.videoEnabled}
+      screenSharing={voice.screenSharing}
+      listenOnly={voice.listenOnly}
+      isDuckingActive={voice.isDuckingActive}
+      duckingLevel={voice.duckingLevel}
+      pushToTalkEnabled={voice.pushToTalkEnabled}
+      pttPressed={voice.pttPressed}
+      stageMode={callStageMode}
+      iceProvider={voice.iceProvider}
+      audioInputs={voice.audioInputs}
+      videoInputs={voice.videoInputs}
+      selectedAudioInputId={voice.selectedAudioInputId}
+      selectedVideoInputId={voice.selectedVideoInputId}
+      onToggleMute={voice.toggleMute}
+      onToggleDeafen={voice.toggleDeafen}
+      onToggleCamera={handleToggleCameraWithStage}
+      onToggleScreenShare={handleToggleScreenWithStage}
+      onLeave={() => voice.leaveChannel(true)}
+      onStageModeChange={setCallStageMode}
+      onDuckingChange={voice.setDuckingLevel}
+      onPushToTalkChange={voice.setPushToTalkEnabled}
+      onPttActiveChange={voice.setPttActive}
+      onSelectAudioInput={(id) => void voice.switchAudioInput(id)}
+      onSelectVideoInput={(id) => void voice.switchVideoInput(id)}
+    />
+  ) : null;
+
+  const voiceCallStageElement = voice.activeChannel ? (
+    <VoiceCallStage
+      activeChannel={voice.activeChannel}
+      members={voice.activeChannelMembers}
+      myParticipantId={sync.participantId}
+      speakingParticipantIds={voice.speakingParticipantIds}
+      localVideoStream={voice.localVideoStream}
+      remoteStreams={voice.remoteStreams}
+      streamsVersion={voice.streamsVersion}
+      peerHealthMap={voice.peerHealthMap}
+      locallyMutedPeers={voice.locallyMutedPeers}
+      stageMode={callStageMode}
+      muted={voice.muted}
+      videoEnabled={voice.videoEnabled}
+      screenSharing={voice.screenSharing}
+      onStageModeChange={setCallStageMode}
+      onToggleLocalPeerMute={voice.toggleLocalPeerMute}
+      onToggleMute={voice.toggleMute}
+      onToggleCamera={handleToggleCameraWithStage}
+      onToggleScreenShare={handleToggleScreenWithStage}
+      onLeave={() => voice.leaveChannel(true)}
+    />
+  ) : null;
+
   const fullscreenChatElement = (
     <RoomSidebar
       compact
@@ -379,6 +514,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
       myParticipantId={sync.participantId}
       myRole={sync.role}
       getMediaTime={getMediaTime}
+      voiceDockSlot={voiceDockElement}
       onSendChat={sync.sendChat}
       onSendTyping={sync.sendTyping}
       onHandoffHost={sync.hostHandoff}
@@ -391,9 +527,19 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
       data-theme={effectiveDimmed ? "dark" : undefined}
       className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg-cinema)] text-[var(--text-primary)]"
     >
+      {/* Persistent WebRTC Audio Output Rack (survives tab switches, collapse & fullscreen) */}
+      <RemoteAudioRack
+        activeChannelMembers={voice.activeChannelMembers}
+        myParticipantId={sync.participantId}
+        remoteStreams={voice.remoteStreams}
+        deafened={voice.deafened}
+        peerVolumes={voice.peerVolumes}
+        locallyMutedPeers={voice.locallyMutedPeers}
+        streamsVersion={voice.streamsVersion}
+      />
       {/* Slim Theater Top Bar */}
       <header className="flex h-13 w-full shrink-0 items-center justify-between gap-2 border-b border-[var(--header-border)] bg-[var(--bg-header)] px-3 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden sm:gap-2.5">
           <Link
             to="/"
             aria-label="Back to library"
@@ -403,13 +549,13 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
             <ArrowLeft className="h-4 w-4" />
           </Link>
 
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
             <h1 className="font-display-world truncate text-sm font-bold text-[var(--text-on-canvas)] sm:text-base">
               {activeTitle}
             </h1>
             {sync.role === "host" && (
               <span
-                className={`inline-flex shrink-0 items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                className={`hidden shrink-0 items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide sm:inline-flex ${
                   isSlipBox && !effectiveDimmed
                     ? "rounded-[2px] bg-[#e6be60] text-[#171715]"
                     : `bg-[var(--accent-soft)] text-[var(--accent-amber)] ${
@@ -466,6 +612,93 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
             </span>
           </div>
 
+          {/* Discord-Style Voice & Video Channel Quick Control */}
+          {voice.activeChannel ? (
+            <div className="world-control inline-flex h-8 items-center gap-1 border border-[var(--sync-green)]/45 bg-[var(--sync-green)]/12 px-1.5 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setSidebarOpen(true);
+                  setSidebarTab("channels");
+                }}
+                title={`Connected to ${voice.activeChannel.name} — view channels`}
+                className="inline-flex items-center gap-1.5 px-1.5 font-semibold text-[var(--sync-green-text)] hover:opacity-85 cursor-pointer"
+              >
+                <span className="h-2 w-2 rounded-full bg-[var(--sync-green)]" />
+                <span className="hidden max-w-[96px] truncate sm:inline">
+                  {voice.activeChannel.name}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={voice.toggleMute}
+                aria-label={voice.muted ? "Unmute mic" : "Mute mic"}
+                title={voice.muted ? "Unmute mic" : "Mute mic"}
+                className={`flex h-6 w-6 items-center justify-center rounded transition-colors cursor-pointer ${
+                  voice.muted || voice.listenOnly
+                    ? "bg-[var(--sync-error)]/20 text-[var(--sync-error-text)]"
+                    : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                }`}
+              >
+                {voice.muted || voice.listenOnly ? (
+                  <MicOff className="h-3.5 w-3.5" />
+                ) : (
+                  <Mic className="h-3.5 w-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleCameraWithStage}
+                aria-label={voice.videoEnabled ? "Turn camera off" : "Turn camera on"}
+                title={voice.videoEnabled ? "Turn camera off" : "Turn camera on"}
+                className={`hidden h-6 w-6 items-center justify-center rounded transition-colors cursor-pointer sm:flex ${
+                  voice.videoEnabled
+                    ? "bg-[var(--sync-green)]/25 text-[var(--sync-green-text)]"
+                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {voice.videoEnabled ? (
+                  <Video className="h-3.5 w-3.5" />
+                ) : (
+                  <VideoOff className="h-3.5 w-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => voice.leaveChannel(true)}
+                aria-label="Leave voice channel"
+                title="Disconnect from voice channel"
+                className="flex h-6 w-6 items-center justify-center rounded text-[var(--sync-error-text)] transition-colors hover:bg-[var(--sync-error)] hover:text-white cursor-pointer"
+              >
+                <PhoneOff className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarOpen(true);
+                setSidebarTab("channels");
+              }}
+              title="Open Discord-style Voice & Video Channels"
+              aria-label="Open voice and video channels"
+              className="world-control inline-flex h-8 items-center gap-1.5 whitespace-nowrap border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--sync-green)]/60 hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <Headphones
+                className={`h-3.5 w-3.5 ${
+                  totalVoiceCount > 0 ? "text-[var(--sync-green)]" : ""
+                }`}
+              />
+              <span className="hidden sm:inline">Voice</span>
+              {totalVoiceCount > 0 && (
+                <span className="font-mono-tabular inline-flex items-center gap-1 rounded-full bg-[var(--sync-green)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--sync-green-text)]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--sync-green)]" />
+                  {totalVoiceCount}
+                </span>
+              )}
+            </button>
+          )}
+
           {/* 1-Click Invite, Share & Privacy Popover */}
           <div ref={shareRef} className="relative">
             <button
@@ -479,7 +712,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
               }`}
             >
               <Share2 className="h-3.5 w-3.5" />
-              <span>Invite</span>
+              <span className={voice.activeChannel ? "hidden sm:inline" : ""}>Invite</span>
               <span className="font-mono-tabular hidden opacity-90 sm:inline">{code}</span>
             </button>
 
@@ -629,6 +862,10 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
             reactions={sync.reactions}
             unreadChatCount={collapsedUnread}
             fullscreenChatSlot={fullscreenChatElement}
+            voiceStripSlot={callStageMode === "strip" ? voiceCallStageElement : null}
+            voiceOverlaySlot={callStageMode !== "strip" ? voiceCallStageElement : null}
+            duckingActive={voice.isDuckingActive}
+            duckingLevel={voice.duckingLevel}
             mediaTimeRef={mediaTimeRef}
             computeExpectedTime={sync.computeExpectedTime}
             onHostPlay={sync.hostPlay}
@@ -656,6 +893,12 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
             myParticipantId={sync.participantId}
             myRole={sync.role}
             getMediaTime={getMediaTime}
+            activeTab={sidebarTab}
+            onTabChange={setSidebarTab}
+            activeVoiceCount={totalVoiceCount}
+            isInVoice={Boolean(voice.activeChannel)}
+            channelsSlot={channelsPanelElement}
+            voiceDockSlot={voiceDockElement}
             onSendChat={sync.sendChat}
             onSendTyping={sync.sendTyping}
             onHandoffHost={sync.hostHandoff}
