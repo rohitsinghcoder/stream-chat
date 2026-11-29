@@ -92,7 +92,7 @@ function buildDendriteTree(width: number, height: number, seedVal: number): {
 } {
   const rand = makeRng(seedVal);
   const segments: BranchSeg[] = [];
-  const somaX = width * 0.56;
+  const somaX = width * 0.5;
   const somaY = height * 0.84;
 
   const makeSpines = (count: number, depth: number) => {
@@ -224,17 +224,17 @@ function buildDendriteTree(width: number, height: number, seedVal: number): {
   addBranch(trunk1X, trunk1Y, -Math.PI / 2 + 0.42, height * 0.25, 2.3, 1.0, 0.48, 0.45, 1, 3);
   addBranch(trunk1X, trunk1Y, -Math.PI / 2 + (rand() - 0.5) * 0.16, height * 0.22, 1.8, 0.85, 0.52, 0.4, 1, 2);
 
-  // Mid-trunk horizontal-arching dendrites (iconic wide reach across canvas)
+  // Mid-trunk horizontal-arching dendrites (balanced left & right reach from center)
   for (let k = 0; k < 4; k++) {
     const t = 0.26 + k * 0.18;
     const pt = quadPoint(somaX, somaY - 10, trunk1Cx, trunk1Cy, trunk1X, trunk1Y, t);
     const side = k % 2 === 0 ? -1 : 1;
-    const baseAngle = side < 0 ? Math.PI + 0.22 + (rand() - 0.5) * 0.45 : -0.22 + (rand() - 0.5) * 0.45;
+    const baseAngle = side < 0 ? Math.PI + 0.22 + (rand() - 0.5) * 0.42 : -0.22 + (rand() - 0.5) * 0.42;
     addBranch(
       pt.x,
       pt.y,
       baseAngle,
-      width * (0.24 + rand() * 0.13),
+      width * (0.21 + rand() * 0.09),
       2.2,
       0.85,
       0.24 + k * 0.11,
@@ -244,12 +244,12 @@ function buildDendriteTree(width: number, height: number, seedVal: number): {
     );
   }
 
-  // 2. Basal lateral roots fanning out from the black soma bulb
-  addBranch(somaX - 6, somaY - 2, Math.PI + 0.48, width * 0.34, 2.6, 0.9, 0.14, 0.52, 1, 3);
-  addBranch(somaX - 8, somaY + 4, Math.PI - 0.26, width * 0.36, 2.5, 0.85, 0.2, 0.52, 1, 3);
-  addBranch(somaX + 8, somaY + 2, -0.18, width * 0.31, 2.4, 0.85, 0.18, 0.5, 1, 3);
-  addBranch(somaX + 5, somaY + 10, 0.42, width * 0.24, 1.9, 0.75, 0.26, 0.44, 1, 2);
-  addBranch(somaX - 2, somaY + 12, Math.PI / 2 + 0.18, height * 0.14, 1.8, 0.7, 0.22, 0.36, 1, 2);
+  // 2. Basal lateral roots fanning out symmetrically from the centered soma bulb
+  addBranch(somaX - 6, somaY - 2, Math.PI + 0.44, width * 0.28, 2.6, 0.9, 0.14, 0.52, 1, 3);
+  addBranch(somaX - 8, somaY + 4, Math.PI - 0.24, width * 0.27, 2.5, 0.85, 0.2, 0.52, 1, 3);
+  addBranch(somaX + 6, somaY - 2, -0.44, width * 0.28, 2.6, 0.9, 0.16, 0.52, 1, 3);
+  addBranch(somaX + 8, somaY + 4, 0.24, width * 0.27, 2.5, 0.85, 0.22, 0.52, 1, 3);
+  addBranch(somaX - 2, somaY + 12, Math.PI / 2 + 0.2, height * 0.13, 1.8, 0.7, 0.24, 0.36, 1, 2);
 
   // 3. Downward axon stem exiting bottom of canvas
   segments.push({
@@ -536,8 +536,8 @@ export function DendriteRootsStage({
         </div>
 
         {/* Procedural Growing Ink Root / Dendrite Tree — First above the fold on mobile, Right on desktop */}
-        <div className="order-first relative flex flex-col items-center justify-center lg:order-last lg:col-span-6">
-          <div className="relative w-full max-w-[310px] sm:max-w-[440px] lg:max-w-[580px]">
+        <div className="order-first relative flex w-full flex-col items-center justify-center lg:order-last lg:col-span-6">
+          <div className="relative mx-auto w-full max-w-[340px] sm:max-w-[440px] lg:max-w-[580px]">
             <canvas
               ref={canvasRef}
               onClick={() => setGrowthNonce((n) => n + 1)}
