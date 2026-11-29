@@ -89,7 +89,7 @@ function CallTile({
     } else if (el.srcObject) {
       el.srcObject = null;
     }
-  }, [showVideo, videoOnlyStream, streamsVersion]);
+  }, [showVideo, videoOnlyStream, streamsVersion, health]);
 
   const initial = (member.name.trim()[0] || "?").toUpperCase();
 

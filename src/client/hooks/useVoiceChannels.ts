@@ -199,6 +199,8 @@ export function useVoiceChannels({
   const duckingSpeechStartRef = useRef<number>(0);
   const duckingLastSpeechRef = useRef<number>(0);
   const prevParticipantIdRef = useRef<string>(myParticipantId);
+  const joinSeqRef = useRef<number>(0);
+  const unmountedRef = useRef<boolean>(false);
 
   const showVoiceNotice = useCallback((msg: string, durationMs = 4500) => {
     setVoiceNotice(msg);
@@ -477,14 +479,12 @@ export function useVoiceChannels({
       setPeerHealthMap((prev) => ({ ...prev, [peerId]: "connecting" }));
 
       const sendOfferNow = async (iceRestart = false) => {
-        if (pc.signalingState === "closed") return;
-        if (!iceRestart && pc.signalingState !== "stable") return;
+        if (pc.signalingState !== "stable" || entry.makingOffer) return;
         try {
           entry.makingOffer = true;
           const offer = await pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
           const nextState = pc.signalingState as RTCSignalingState;
-          if (nextState === "closed") return;
-          if (!iceRestart && nextState !== "stable") return;
+          if (nextState !== "stable") return;
           await pc.setLocalDescription(offer);
           if (pc.localDescription) {
             sendRtcSignal(peerId, channelId, {
@@ -578,15 +578,16 @@ export function useVoiceChannels({
 
       const armIceRestartWatchdog = (delayMs: number) => {
         if (entry.iceRestartTimer) window.clearTimeout(entry.iceRestartTimer);
+        // Polite peer waits slightly longer so impolite initiates first without glare,
+        // while still recovering cleanly if the polite peer switched networks (e.g. Wi-Fi -> 5G).
+        const effectiveDelay = entry.polite ? delayMs + 2500 : delayMs;
         entry.iceRestartTimer = window.setTimeout(() => {
           entry.iceRestartTimer = null;
           if (pc.signalingState === "closed") return;
           const st = pc.iceConnectionState;
           if (st === "connected" || st === "completed") return;
-          if (!entry.polite) {
-            void sendOfferNow(true);
-          }
-        }, delayMs);
+          void sendOfferNow(true);
+        }, effectiveDelay);
       };
 
       const updateHealth = () => {
@@ -604,9 +605,7 @@ export function useVoiceChannels({
 
         if (state === "failed" || connState === "failed") {
           setPeerHealthMap((prev) => ({ ...prev, [peerId]: "failed" }));
-          if (!entry.polite) {
-            void sendOfferNow(true);
-          }
+          armIceRestartWatchdog(entry.polite ? 1200 : 200);
           return;
         }
 
@@ -722,6 +721,7 @@ export function useVoiceChannels({
 
   const leaveChannel = useCallback(
     (notifyServer = true) => {
+      joinSeqRef.current += 1;
       const wasActive = Boolean(activeChannelIdRef.current);
       activeChannelIdRef.current = null;
       setActiveChannelId(null);
@@ -855,17 +855,30 @@ export function useVoiceChannels({
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          width: { ideal: 1280, max: 1280 },
-          height: { ideal: 720, max: 720 },
-          frameRate: { ideal: 24, max: 30 },
-          ...(selectedVideoInputId ? { deviceId: { ideal: selectedVideoInputId } } : {}),
-        },
-        audio: false,
-      });
+      const acquireCamera = async (): Promise<MediaStream> => {
+        const preferredVideo: MediaTrackConstraints = selectedVideoInputId
+          ? { deviceId: { ideal: selectedVideoInputId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 } }
+          : { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 } };
+        try {
+          return await navigator.mediaDevices.getUserMedia({ video: preferredVideo, audio: false });
+        } catch {
+          return await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+      };
+      const attemptAtStart = joinSeqRef.current;
+      const stream = await acquireCamera();
       const camTrack = stream.getVideoTracks()[0];
       if (!camTrack) return;
+
+      // Guard against leaving/unmounting while camera prompt was open
+      if (
+        unmountedRef.current ||
+        !activeChannelIdRef.current ||
+        joinSeqRef.current !== attemptAtStart
+      ) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
 
       localCameraTrackRef.current = camTrack;
       setVideoEnabled(true);
@@ -914,6 +927,7 @@ export function useVoiceChannels({
       return;
     }
     try {
+      const attemptAtStart = joinSeqRef.current;
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: {
           frameRate: { ideal: 24, max: 30 },
@@ -924,6 +938,15 @@ export function useVoiceChannels({
       });
       const screenTrack = stream.getVideoTracks()[0];
       if (!screenTrack) return;
+
+      if (
+        unmountedRef.current ||
+        !activeChannelIdRef.current ||
+        joinSeqRef.current !== attemptAtStart
+      ) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
 
       localScreenTrackRef.current = screenTrack;
       screenTrack.onended = () => {
@@ -958,11 +981,13 @@ export function useVoiceChannels({
         return;
       }
 
+      const myJoinSeq = ++joinSeqRef.current;
       setJoiningChannelId(channelId);
       ensureAudioContext();
 
       try {
         await getCachedIceServers();
+        if (unmountedRef.current || joinSeqRef.current !== myJoinSeq) return;
 
         // Switching from another channel: reuse live mic/camera tracks seamlessly!
         if (activeChannelIdRef.current) {
@@ -983,7 +1008,7 @@ export function useVoiceChannels({
           return;
         }
 
-        // Fresh join: acquire mic (and optionally camera), with graceful Listen-Only fallback
+        // Fresh join: acquire mic (and optionally camera), with graceful mobile-safe fallback
         let nextListenOnly = false;
         let nextVideoEnabled = false;
         const startMuted = pushToTalkRef.current;
@@ -999,12 +1024,9 @@ export function useVoiceChannels({
             ...(selectedAudioInputId ? { deviceId: { ideal: selectedAudioInputId } } : {}),
           };
           const videoConstraints: MediaTrackConstraints | false = options?.withVideo
-            ? {
-                width: { ideal: 1280, max: 1280 },
-                height: { ideal: 720, max: 720 },
-                frameRate: { ideal: 24, max: 30 },
-                ...(selectedVideoInputId ? { deviceId: { ideal: selectedVideoInputId } } : {}),
-              }
+            ? selectedVideoInputId
+              ? { deviceId: { ideal: selectedVideoInputId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 } }
+              : { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 } }
             : false;
 
           let stream: MediaStream | null = null;
@@ -1014,18 +1036,32 @@ export function useVoiceChannels({
               video: videoConstraints,
             });
           } catch {
-            // If video+audio failed, retry audio-only first before falling back to listen-only
             if (options?.withVideo) {
+              // Retry with unconstrained camera (avoids OverconstrainedError on portrait mobile cameras)
               try {
                 stream = await navigator.mediaDevices.getUserMedia({
                   audio: audioConstraints,
-                  video: false,
+                  video: true,
                 });
-                showVoiceNotice("Camera unavailable — joined with voice only.");
               } catch {
-                stream = null;
+                // Fall back to voice-only before listen-only
+                try {
+                  stream = await navigator.mediaDevices.getUserMedia({
+                    audio: audioConstraints,
+                    video: false,
+                  });
+                  showVoiceNotice("Camera unavailable — joined with voice only.");
+                } catch {
+                  stream = null;
+                }
               }
             }
+          }
+
+          // Abort cleanly if user cancelled/left/unmounted while permission dialog was open
+          if (unmountedRef.current || joinSeqRef.current !== myJoinSeq) {
+            stream?.getTracks().forEach((t) => t.stop());
+            return;
           }
 
           if (stream) {
@@ -1100,6 +1136,7 @@ export function useVoiceChannels({
   const retryEnableMic = useCallback(async () => {
     if (!activeChannelIdRef.current || !navigator.mediaDevices?.getUserMedia) return;
     try {
+      const attemptAtStart = joinSeqRef.current;
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -1111,6 +1148,15 @@ export function useVoiceChannels({
       });
       const audioTrack = stream.getAudioTracks()[0];
       if (!audioTrack) return;
+
+      if (
+        unmountedRef.current ||
+        !activeChannelIdRef.current ||
+        joinSeqRef.current !== attemptAtStart
+      ) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
 
       const startMuted = pushToTalkRef.current;
       audioTrack.enabled = !startMuted;
@@ -1298,7 +1344,7 @@ export function useVoiceChannels({
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
-            deviceId: { exact: deviceId },
+            ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
             echoCancellation: true,
             noiseSuppression: true,
             autoGainControl: true,
@@ -1338,12 +1384,9 @@ export function useVoiceChannels({
       }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            deviceId: { exact: deviceId },
-            width: { ideal: 1280, max: 1280 },
-            height: { ideal: 720, max: 720 },
-            frameRate: { ideal: 24, max: 30 },
-          },
+          video: deviceId
+            ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 } }
+            : { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 } },
           audio: false,
         });
         const newTrack = stream.getVideoTracks()[0];
@@ -1479,9 +1522,23 @@ export function useVoiceChannels({
     return () => window.clearInterval(interval);
   }, [activeChannelId, broadcastMediaFlags]);
 
+  // Keep mic/camera dropdowns fresh when plugging in Bluetooth/USB devices mid-call
+  useEffect(() => {
+    const md = navigator.mediaDevices;
+    if (!md?.addEventListener) return;
+    const onChange = () => {
+      void refreshMediaDevices();
+    };
+    md.addEventListener("devicechange", onChange);
+    return () => md.removeEventListener("devicechange", onChange);
+  }, [refreshMediaDevices]);
+
   // Full cleanup on unmount
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
+      joinSeqRef.current += 1;
       if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
       if (pttReleaseTimerRef.current) window.clearTimeout(pttReleaseTimerRef.current);
       for (const peerId of Array.from(peersRef.current.keys())) {
