@@ -1,16 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   Clock,
   FolderSync,
+  Globe,
   Link2,
+  Lock,
   Play,
+  Search,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import type { VideoItem } from "../../shared/types";
 import {
+  canClientDeleteVideo,
   createRoom,
   deleteVideoEntry,
   fetchActiveRooms,
@@ -22,10 +27,21 @@ import {
 import { formatFileSize, formatRelativeTime, formatTimecode } from "../lib/format";
 import { useTheme, type AppTheme } from "../context/ThemeContext";
 import { TopBar } from "../components/TopBar";
-import { UploadDrawer } from "../components/UploadDrawer";
-import { SlipBoxSpotlight } from "../components/themes/SlipBoxSpotlight";
-import { DendriteRootsStage } from "../components/themes/DendriteRootsStage";
-import { TransitMapStage } from "../components/themes/TransitMapStage";
+
+const UploadDrawer = lazy(() =>
+  import("../components/UploadDrawer").then((m) => ({ default: m.UploadDrawer }))
+);
+const SlipBoxSpotlight = lazy(() =>
+  import("../components/themes/SlipBoxSpotlight").then((m) => ({ default: m.SlipBoxSpotlight }))
+);
+const DendriteRootsStage = lazy(() =>
+  import("../components/themes/DendriteRootsStage").then((m) => ({
+    default: m.DendriteRootsStage,
+  }))
+);
+const TransitMapStage = lazy(() =>
+  import("../components/themes/TransitMapStage").then((m) => ({ default: m.TransitMapStage }))
+);
 
 interface LibraryPageProps {
   hasClerk: boolean;
@@ -283,7 +299,7 @@ function LibraryCard({
             <span>{starting ? "Opening…" : "Host Room"}</span>
           </button>
 
-          {video.is_sample === 0 && (
+          {canClientDeleteVideo(video) && (
             <button
               type="button"
               onClick={(e) => {
@@ -309,9 +325,12 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
   const [rooms, setRooms] = useState<ActiveRoomSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
   const [filter, setFilter] = useState<FilterKey>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [startingId, setStartingId] = useState<string | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<VideoItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
 
   const isSlipBox = theme === "slipbox";
@@ -322,11 +341,15 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
     let active = true;
     const load = async () => {
       try {
-        const [vids, activeRooms] = await Promise.all([fetchVideos(), fetchActiveRooms()]);
+        const token = getClerkToken ? await getClerkToken().catch(() => null) : null;
+        const [vids, activeRooms] = await Promise.all([
+          fetchVideos(token),
+          fetchActiveRooms(token),
+        ]);
         if (!active) return;
         setVideos(vids);
         setRooms(activeRooms);
-        if (vids.length > 0) setSelectedId(vids[0].id);
+        if (vids.length > 0) setSelectedId((prev) => prev || vids[0].id);
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : "Failed to load library.");
       } finally {
@@ -337,7 +360,16 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
     return () => {
       active = false;
     };
-  }, []);
+  }, [getClerkToken, userDisplayName]);
+
+  useEffect(() => {
+    if (!pendingDelete) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !deleting) setPendingDelete(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [pendingDelete, deleting]);
 
   const resolvedHostName = userDisplayName || getSavedDisplayName() || "Host";
 
@@ -362,26 +394,40 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
     }
   };
 
-  const handleDelete = async (video: VideoItem) => {
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setError("");
     try {
-      await deleteVideoEntry(video.id);
+      const token = getClerkToken ? await getClerkToken().catch(() => null) : null;
+      await deleteVideoEntry(pendingDelete.id, token);
+      const removedId = pendingDelete.id;
       setVideos((prev) => {
-        const next = prev.filter((v) => v.id !== video.id);
-        if (selectedId === video.id) {
+        const next = prev.filter((v) => v.id !== removedId);
+        if (selectedId === removedId) {
           setSelectedId(next[0]?.id || "");
         }
         return next;
       });
+      setPendingDelete(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to remove video.");
+    } finally {
+      setDeleting(false);
     }
   };
 
   const selectedVideo = videos.find((v) => v.id === selectedId) || videos[0] || null;
+  const normalizedSearch = searchQuery.trim().toLowerCase();
   const filteredVideos = videos.filter((v) => {
-    if (filter === "yours") return v.is_sample === 0;
-    if (filter === "samples") return v.is_sample === 1;
-    return true;
+    if (filter === "yours" && v.is_sample !== 0) return false;
+    if (filter === "samples" && v.is_sample !== 1) return false;
+    if (!normalizedSearch) return true;
+    return (
+      v.title.toLowerCase().includes(normalizedSearch) ||
+      v.category.toLowerCase().includes(normalizedSearch) ||
+      v.description.toLowerCase().includes(normalizedSearch)
+    );
   });
 
   return (
@@ -431,36 +477,54 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
           <div className="world-card h-[280px] w-full animate-pulse border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
         ) : selectedVideo ? (
           isSlipBox ? (
-            <SlipBoxSpotlight
-              videos={videos}
-              selectedVideo={selectedVideo}
-              filter={filter}
-              startingId={startingId}
-              onSelectVideo={setSelectedId}
-              onFilterChange={setFilter}
-              onStartRoom={(v) => void handleStartRoom(v)}
-              sourceBadgeLabel={sourceBadgeLabel}
-            />
+            <Suspense
+              fallback={
+                <div className="world-card h-[320px] w-full animate-pulse border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
+              }
+            >
+              <SlipBoxSpotlight
+                videos={videos}
+                selectedVideo={selectedVideo}
+                filter={filter}
+                startingId={startingId}
+                onSelectVideo={setSelectedId}
+                onFilterChange={setFilter}
+                onStartRoom={(v) => void handleStartRoom(v)}
+                sourceBadgeLabel={sourceBadgeLabel}
+              />
+            </Suspense>
           ) : isDendrite ? (
-            <DendriteRootsStage
-              videos={videos}
-              selectedVideo={selectedVideo}
-              filter={filter}
-              startingId={startingId}
-              onSelectVideo={setSelectedId}
-              onFilterChange={setFilter}
-              onStartRoom={(v) => void handleStartRoom(v)}
-              sourceBadgeLabel={sourceBadgeLabel}
-            />
+            <Suspense
+              fallback={
+                <div className="world-card h-[320px] w-full animate-pulse border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
+              }
+            >
+              <DendriteRootsStage
+                videos={videos}
+                selectedVideo={selectedVideo}
+                filter={filter}
+                startingId={startingId}
+                onSelectVideo={setSelectedId}
+                onFilterChange={setFilter}
+                onStartRoom={(v) => void handleStartRoom(v)}
+                sourceBadgeLabel={sourceBadgeLabel}
+              />
+            </Suspense>
           ) : isTransit ? (
-            <TransitMapStage
-              videos={videos}
-              selectedVideo={selectedVideo}
-              startingId={startingId}
-              onSelectVideo={setSelectedId}
-              onStartRoom={(v) => void handleStartRoom(v)}
-              sourceBadgeLabel={sourceBadgeLabel}
-            />
+            <Suspense
+              fallback={
+                <div className="world-card h-[320px] w-full animate-pulse border border-[var(--border-subtle)] bg-[var(--bg-surface)]" />
+              }
+            >
+              <TransitMapStage
+                videos={videos}
+                selectedVideo={selectedVideo}
+                startingId={startingId}
+                onSelectVideo={setSelectedId}
+                onStartRoom={(v) => void handleStartRoom(v)}
+                sourceBadgeLabel={sourceBadgeLabel}
+              />
+            </Suspense>
           ) : (
             /* Untouched Dark Cinema & Botanical Beige Hero */
             <section className="world-card relative z-10 overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
@@ -678,7 +742,7 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
                         {rm.code}
                       </span>
 
-                      <div className="min-w-0">
+                      <div className="flex min-w-0 items-center gap-2">
                         <p
                           className={`truncate text-xs font-semibold ${
                             isDendrite
@@ -690,6 +754,16 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
                         >
                           {rm.video_title || rm.title}
                         </p>
+                        <span
+                          title={rm.is_public ? "Public lobby room" : "Private invite-only room"}
+                          className="hidden shrink-0 items-center gap-0.5 text-[10px] opacity-70 md:inline-flex"
+                        >
+                          {rm.is_public ? (
+                            <Globe className="h-3 w-3" />
+                          ) : (
+                            <Lock className="h-3 w-3" />
+                          )}
+                        </span>
                       </div>
 
                       <span
@@ -774,27 +848,51 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
               </span>
             </div>
 
-            <div className="world-control inline-flex items-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
-              {(
-                [
-                  { id: "all", label: "All Titles" },
-                  { id: "yours", label: "Your Uploads" },
-                  { id: "samples", label: "Sample Reels" },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setFilter(item.id)}
-                  className={`world-control px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                    filter === item.id
-                      ? "bg-[var(--accent-amber)] text-[var(--accent-ink)]"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="world-control relative flex items-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] focus-within:border-[var(--accent-amber)]">
+                <Search className="pointer-events-none ml-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search library…"
+                  aria-label="Search library titles"
+                  className="h-7 w-36 bg-transparent px-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none sm:w-44"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Clear search"
+                    className="mr-1.5 rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+
+              <div className="world-control inline-flex items-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5">
+                {(
+                  [
+                    { id: "all", label: "All Titles" },
+                    { id: "yours", label: "Your Uploads" },
+                    { id: "samples", label: "Sample Reels" },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setFilter(item.id)}
+                    className={`world-control px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                      filter === item.id
+                        ? "bg-[var(--accent-amber)] text-[var(--accent-ink)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -802,20 +900,33 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
             <div className="world-card flex flex-col items-center justify-center border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-12 text-center">
               <Upload className="mb-3 h-7 w-7 text-[var(--text-secondary)]" />
               <p className="text-sm font-semibold text-[var(--text-primary)]">
-                No uploaded movies here yet
+                {normalizedSearch
+                  ? `No titles match "${searchQuery.trim()}"`
+                  : "No uploaded movies here yet"}
               </p>
               <p className="mt-1 max-w-sm text-xs text-[var(--text-secondary)]">
-                Drop in any WebM, MP4, or MKV file, paste a direct video link, or start a
-                zero-upload Synced Local File screening.
+                {normalizedSearch
+                  ? "Try another title, genre, or clear your search filter."
+                  : "Drop in any WebM, MP4, or MKV file, paste a direct video link, or start a zero-upload Synced Local File screening."}
               </p>
-              <button
-                type="button"
-                onClick={() => setUploadOpen(true)}
-                className="world-cta mt-4 inline-flex h-9 items-center gap-1.5 bg-[var(--accent-amber)] px-5 text-xs font-bold text-[var(--accent-ink)] hover:bg-[var(--accent-amber-hover)] cursor-pointer"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                <span>Add Your First Video</span>
-              </button>
+              {normalizedSearch ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="world-cta mt-4 inline-flex h-9 items-center gap-1.5 bg-[var(--accent-amber)] px-5 text-xs font-bold text-[var(--accent-ink)] hover:bg-[var(--accent-amber-hover)] cursor-pointer"
+                >
+                  Clear Search
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setUploadOpen(true)}
+                  className="world-cta mt-4 inline-flex h-9 items-center gap-1.5 bg-[var(--accent-amber)] px-5 text-xs font-bold text-[var(--accent-ink)] hover:bg-[var(--accent-amber-hover)] cursor-pointer"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Add Your First Video</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 sm:gap-5">
@@ -829,7 +940,7 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
                   starting={startingId === v.id}
                   onSelect={() => setSelectedId(v.id)}
                   onHost={() => void handleStartRoom(v)}
-                  onDelete={() => void handleDelete(v)}
+                  onDelete={() => setPendingDelete(v)}
                 />
               ))}
             </div>
@@ -837,17 +948,68 @@ export function LibraryPage({ hasClerk, userDisplayName, getClerkToken }: Librar
         </section>
       </main>
 
-      <UploadDrawer
-        open={uploadOpen}
-        onClose={() => setUploadOpen(false)}
-        uploaderName={resolvedHostName}
-        getClerkToken={getClerkToken}
-        onAdded={(video) => {
-          setVideos((prev) => [video, ...prev]);
-          setSelectedId(video.id);
-          setFilter("all");
-        }}
-      />
+      {uploadOpen && (
+        <Suspense fallback={null}>
+          <UploadDrawer
+            open={uploadOpen}
+            onClose={() => setUploadOpen(false)}
+            uploaderName={resolvedHostName}
+            getClerkToken={getClerkToken}
+            onAdded={(video) => {
+              setVideos((prev) => [video, ...prev]);
+              setSelectedId(video.id);
+              setFilter("all");
+              setSearchQuery("");
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Explicit Delete Confirmation Modal */}
+      {pendingDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-xs"
+          onClick={() => {
+            if (!deleting) setPendingDelete(null);
+          }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-video-title"
+            onClick={(e) => e.stopPropagation()}
+            className="world-card w-full max-w-sm border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 shadow-2xl"
+          >
+            <h2
+              id="delete-video-title"
+              className="font-display-world text-base font-bold text-[var(--text-primary)]"
+            >
+              Remove video from library?
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+              &ldquo;{pendingDelete.title}&rdquo; will be removed from your screening library.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setPendingDelete(null)}
+                className="world-control h-8 border border-[var(--border-strong)] px-3.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+                className="world-cta h-8 bg-[var(--sync-error)] px-4 text-xs font-bold text-white hover:opacity-90 cursor-pointer disabled:opacity-50"
+              >
+                {deleting ? "Removing…" : "Remove"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -7,9 +7,17 @@ import {
   Crown,
   ExternalLink,
   Film,
+  Globe,
+  ListPlus,
+  Lock,
+  Moon,
   PanelRightClose,
   PanelRightOpen,
+  Play,
   Share2,
+  SkipForward,
+  Sun,
+  Trash2,
   Wifi,
   X,
 } from "lucide-react";
@@ -19,6 +27,7 @@ import {
   fetchVideos,
   getHostToken,
   getSavedDisplayName,
+  rememberRecentRoom,
   saveDisplayName,
 } from "../lib/api";
 import { useTheme } from "../context/ThemeContext";
@@ -31,6 +40,8 @@ interface RoomPageProps {
   userDisplayName: string;
   getClerkToken?: () => Promise<string | null>;
 }
+
+const DIM_ROOM_KEY = "streamchat_room_dim";
 
 export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
   const { code: rawCode } = useParams();
@@ -53,16 +64,47 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
   );
 
   const [clerkToken, setClerkToken] = useState<string | null>(null);
+  const [clerkReady, setClerkReady] = useState<boolean>(!getClerkToken);
   const [sidebarOpen, setSidebarOpen] = useState(
-    () => !(typeof window !== "undefined" && window.innerWidth > window.innerHeight && window.innerHeight <= 540)
+    () =>
+      !(
+        typeof window !== "undefined" &&
+        window.innerWidth > window.innerHeight &&
+        window.innerHeight <= 540
+      )
   );
+  const [collapsedUnread, setCollapsedUnread] = useState(0);
+  const [dimBooth, setDimBooth] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(DIM_ROOM_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
   const [shareOpen, setShareOpen] = useState(false);
   const [copiedMode, setCopiedMode] = useState<"link" | "code" | null>(null);
-  const [currentMediaTime, setCurrentMediaTime] = useState(0);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [libraryVideos, setLibraryVideos] = useState<VideoItem[]>([]);
 
+  // Ref instead of state so 8x/sec video time ticks NEVER re-render RoomPage or RoomSidebar!
+  const mediaTimeRef = useRef<number>(0);
+  const getMediaTime = useCallback(() => mediaTimeRef.current, []);
+  const prevMsgCountRef = useRef<number>(0);
   const shareRef = useRef<HTMLDivElement | null>(null);
+
+  const effectiveDimmed = dimBooth && theme !== "dark";
+
+  const toggleDimBooth = () => {
+    setDimBooth((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(DIM_ROOM_KEY, next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     const onResize = () => {
@@ -85,9 +127,25 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
         setShareOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShareOpen(false);
+    };
     document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [shareOpen]);
+
+  useEffect(() => {
+    if (!switcherOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSwitcherOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [switcherOpen]);
 
   useEffect(() => {
     if (userDisplayName && !joinedName) {
@@ -98,10 +156,24 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
   }, [userDisplayName, joinedName]);
 
   useEffect(() => {
-    if (!getClerkToken) return;
+    if (!getClerkToken) {
+      setClerkReady(true);
+      return;
+    }
+    let active = true;
     void getClerkToken()
-      .then((t) => setClerkToken(t))
-      .catch(() => setClerkToken(null));
+      .then((t) => {
+        if (active) setClerkToken(t);
+      })
+      .catch(() => {
+        if (active) setClerkToken(null);
+      })
+      .finally(() => {
+        if (active) setClerkReady(true);
+      });
+    return () => {
+      active = false;
+    };
   }, [getClerkToken]);
 
   useEffect(() => {
@@ -112,6 +184,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
     fetchRoomSnapshot(code)
       .then((snap) => {
         if (!active) return;
+        rememberRecentRoom(code);
         setPreviewTitle(snap.state?.videoTitle || snap.state?.title || code);
         setPreviewPoster(snap.state?.posterUrl || "");
         setPreviewHost(snap.state?.hostName || "Host");
@@ -132,10 +205,10 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
 
   useEffect(() => {
     if (!switcherOpen || libraryVideos.length > 0) return;
-    void fetchVideos()
+    void fetchVideos(clerkToken)
       .then(setLibraryVideos)
       .catch(() => {});
-  }, [switcherOpen, libraryVideos.length]);
+  }, [switcherOpen, libraryVideos.length, clerkToken]);
 
   const hostToken = getHostToken(code);
 
@@ -144,8 +217,20 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
     displayName: joinedName,
     hostToken,
     clerkToken,
-    enabled: !checkingRoom && !notFoundError && hasEntered && Boolean(joinedName),
+    enabled: !checkingRoom && !notFoundError && hasEntered && Boolean(joinedName) && clerkReady,
   });
+
+  // Track unread chat messages while sidebar is collapsed
+  useEffect(() => {
+    const added = sync.messages.length - prevMsgCountRef.current;
+    prevMsgCountRef.current = sync.messages.length;
+    if (sidebarOpen) {
+      setCollapsedUnread(0);
+    } else if (added > 0) {
+      const chatAdded = sync.messages.slice(-added).filter((m) => m.role !== "system").length;
+      if (chatAdded > 0) setCollapsedUnread((c) => c + chatAdded);
+    }
+  }, [sync.messages, sidebarOpen]);
 
   const handleJoinSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -158,6 +243,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
 
   const inviteUrl = `${window.location.origin}/room/${code}`;
   const activeTitle = sync.roomState?.videoTitle || previewTitle;
+  const queueCount = sync.roomState?.queue?.length || 0;
 
   const copyText = async (text: string, mode: "link" | "code") => {
     try {
@@ -175,9 +261,9 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
 
   if (checkingRoom) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-cinema)] px-4">
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-cinema)] px-4">
         <div className="flex items-center gap-3 text-sm text-[var(--text-secondary)]">
-          <span className="h-2.5 w-2.5 rounded-full bg-[var(--accent-amber)] animate-pulse" />
+          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--accent-amber)]" />
           <span>Connecting to screening room {code}…</span>
         </div>
       </div>
@@ -186,7 +272,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
 
   if (notFoundError) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--bg-cinema)] px-4 text-center">
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-[var(--bg-cinema)] px-4 text-center">
         <Film className="mb-3 h-9 w-9 text-[var(--text-muted)]" />
         <h1 className="font-display-world text-xl font-bold text-[var(--text-primary)]">
           Screening Room Not Found
@@ -206,13 +292,13 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
   // Frictionless Guest Name Entry (Zero signup wall!)
   if (!hasEntered) {
     return (
-      <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[var(--bg-cinema)] px-4">
+      <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-[var(--bg-cinema)] px-4">
         {previewPoster && !isLight && (
           <div className="pointer-events-none absolute inset-0">
             <img
               src={previewPoster}
               alt=""
-              className="h-full w-full object-cover opacity-20 blur-sm scale-105"
+              className="h-full w-full scale-105 object-cover opacity-20 blur-sm"
             />
             <div className="absolute inset-0 bg-[#090a0d]/80" />
           </div>
@@ -225,7 +311,7 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
             onError={(e) => {
               e.currentTarget.style.display = "none";
             }}
-            className="botanical-canopy-mask pointer-events-none fixed right-0 top-0 h-[460px] w-[420px] object-cover opacity-35 select-none"
+            className="botanical-canopy-mask pointer-events-none fixed top-0 right-0 h-[460px] w-[420px] object-cover opacity-35 select-none"
           />
         )}
 
@@ -284,8 +370,27 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
     );
   }
 
+  const fullscreenChatElement = (
+    <RoomSidebar
+      compact
+      messages={sync.messages}
+      participants={sync.participants}
+      typingUsers={sync.typingUsers}
+      myParticipantId={sync.participantId}
+      myRole={sync.role}
+      getMediaTime={getMediaTime}
+      onSendChat={sync.sendChat}
+      onSendTyping={sync.sendTyping}
+      onHandoffHost={sync.hostHandoff}
+      onSeekToTimestamp={sync.role === "host" ? sync.hostSeek : undefined}
+    />
+  );
+
   return (
-    <div className="flex h-screen w-full flex-col overflow-hidden bg-[var(--bg-cinema)] text-[var(--text-primary)]">
+    <div
+      data-theme={effectiveDimmed ? "dark" : undefined}
+      className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--bg-cinema)] text-[var(--text-primary)]"
+    >
       {/* Slim Theater Top Bar */}
       <header className="flex h-13 w-full shrink-0 items-center justify-between gap-2 border-b border-[var(--header-border)] bg-[var(--bg-header)] px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -305,10 +410,10 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
             {sync.role === "host" && (
               <span
                 className={`inline-flex shrink-0 items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                  isSlipBox
+                  isSlipBox && !effectiveDimmed
                     ? "rounded-[2px] bg-[#e6be60] text-[#171715]"
                     : `bg-[var(--accent-soft)] text-[var(--accent-amber)] ${
-                        isLight ? "rounded-full" : "rounded"
+                        isLight && !effectiveDimmed ? "rounded-full" : "rounded"
                       }`
                 }`}
               >
@@ -320,12 +425,29 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {/* Auto-dim Cinema Booth Toggle (for non-dark themes at night) */}
+          {theme !== "dark" && (
+            <button
+              type="button"
+              onClick={toggleDimBooth}
+              aria-label={effectiveDimmed ? "Restore theme lights" : "Dim theater lights"}
+              title={effectiveDimmed ? "Restore theme colors in room" : "Dim room to Dark Cinema"}
+              className={`world-control flex h-8 w-8 items-center justify-center border transition-colors cursor-pointer ${
+                effectiveDimmed
+                  ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-amber)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {effectiveDimmed ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
+          )}
+
           {/* 5-Theme Switcher Dropdown inside room */}
           <ThemeDropdown compact />
 
           {/* Live Edge RTT Badge */}
           <div
-            className="world-control font-mono-tabular hidden md:inline-flex h-8 items-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs"
+            className="world-control font-mono-tabular hidden h-8 items-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs md:inline-flex"
             title="Live round-trip time to edge sync room"
           >
             <Wifi
@@ -344,28 +466,28 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
             </span>
           </div>
 
-          {/* 1-Click Invite & Share Popover */}
+          {/* 1-Click Invite, Share & Privacy Popover */}
           <div ref={shareRef} className="relative">
             <button
               type="button"
               onClick={() => setShareOpen((o) => !o)}
               aria-expanded={shareOpen}
               className={`world-control inline-flex h-8 items-center gap-1.5 whitespace-nowrap border px-2.5 text-xs font-semibold transition-colors cursor-pointer sm:px-3 ${
-                isSlipBox
+                isSlipBox && !effectiveDimmed
                   ? "border-transparent bg-[#faf6ee] text-[#171715] hover:bg-[#e6be60]"
                   : "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-amber)] hover:bg-[var(--accent-amber)] hover:text-[var(--accent-ink)]"
               }`}
             >
               <Share2 className="h-3.5 w-3.5" />
               <span>Invite</span>
-              <span className="font-mono-tabular hidden sm:inline opacity-90">{code}</span>
+              <span className="font-mono-tabular hidden opacity-90 sm:inline">{code}</span>
             </button>
 
             {shareOpen && (
               <div
                 role="dialog"
                 aria-label="Invite friends to screening room"
-                className="world-card absolute right-0 top-full z-50 mt-2 w-72 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 shadow-2xl"
+                className="world-card absolute top-full right-0 z-50 mt-2 w-72 border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 shadow-2xl"
               >
                 <div className="flex items-center justify-between">
                   <p className="font-display-world text-sm font-bold text-[var(--text-primary)]">
@@ -427,37 +549,70 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   </div>
+
+                  {/* Host Privacy Toggle */}
+                  {sync.role === "host" && sync.roomState && (
+                    <div className="mt-2 border-t border-[var(--border-subtle)] pt-2.5">
+                      <button
+                        type="button"
+                        onClick={() => sync.hostSetVisibility(!sync.roomState?.isPublic)}
+                        className="flex w-full items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-left text-[11px] transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+                      >
+                        <span className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                          {sync.roomState.isPublic ? (
+                            <Globe className="h-3.5 w-3.5 text-[var(--sync-green)]" />
+                          ) : (
+                            <Lock className="h-3.5 w-3.5 text-[var(--accent-amber)]" />
+                          )}
+                          <span>
+                            {sync.roomState.isPublic ? "Public Lobby" : "Private (Invite-Only)"}
+                          </span>
+                        </span>
+                        <span className="text-[10px] text-[var(--text-secondary)]">Switch</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
           </div>
 
-          {/* Host Video Switcher */}
+          {/* Host Video Switcher & Up Next Queue */}
           {sync.role === "host" && (
             <button
               type="button"
               onClick={() => setSwitcherOpen(true)}
-              title="Switch video for everyone in the room"
-              aria-label="Switch video"
+              title="Switch video or manage Up Next queue"
+              aria-label="Switch video and queue"
               className="world-control inline-flex h-8 items-center gap-1.5 whitespace-nowrap border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer sm:px-3"
             >
               <Film className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Switch Video</span>
+              <span className="hidden xl:inline">Queue &amp; Videos</span>
+              {queueCount > 0 && (
+                <span className="font-mono-tabular rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-amber)]">
+                  {queueCount}
+                </span>
+              )}
             </button>
           )}
 
-          {/* Toggle Chat Panel */}
+          {/* Toggle Chat Panel with Unread Badge */}
           <button
             type="button"
             onClick={() => setSidebarOpen((o) => !o)}
             title={sidebarOpen ? "Hide room chat" : "Show room chat"}
             aria-label={sidebarOpen ? "Hide room chat" : "Show room chat"}
-            className="world-control flex h-8 w-8 items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="world-control relative flex h-8 w-8 items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             {sidebarOpen ? (
               <PanelRightClose className="h-4 w-4" />
             ) : (
               <PanelRightOpen className="h-4 w-4" />
+            )}
+            {!sidebarOpen && collapsedUnread > 0 && (
+              <span className="font-mono-tabular absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent-amber)] px-1 text-[9px] font-bold text-[var(--accent-ink)]">
+                {collapsedUnread > 9 ? "9+" : collapsedUnread}
+              </span>
             )}
           </button>
         </div>
@@ -471,14 +626,21 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
             role={sync.role}
             rttMs={sync.rttMs}
             lastActionNotice={sync.lastActionNotice}
+            reactions={sync.reactions}
+            unreadChatCount={collapsedUnread}
+            fullscreenChatSlot={fullscreenChatElement}
+            mediaTimeRef={mediaTimeRef}
             computeExpectedTime={sync.computeExpectedTime}
             onHostPlay={sync.hostPlay}
             onHostPause={sync.hostPause}
             onHostSeek={sync.hostSeek}
+            onHostHeartbeat={sync.hostHeartbeat}
             onHostRate={sync.hostRate}
             onHostPolicy={sync.hostSetPolicy}
+            onHostQueueNext={sync.hostQueueNext}
+            onHostShareFileMeta={sync.hostShareFileMeta}
+            onSendReaction={sync.sendReaction}
             onTelemetry={sync.sendTelemetry}
-            onMediaTimeUpdate={setCurrentMediaTime}
           />
         ) : (
           <div className="flex min-w-0 flex-1 items-center justify-center bg-black text-sm text-[#a3acb9]">
@@ -493,20 +655,30 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
             typingUsers={sync.typingUsers}
             myParticipantId={sync.participantId}
             myRole={sync.role}
-            currentMediaTime={currentMediaTime}
+            getMediaTime={getMediaTime}
             onSendChat={sync.sendChat}
             onSendTyping={sync.sendTyping}
             onHandoffHost={sync.hostHandoff}
+            onSeekToTimestamp={sync.role === "host" ? sync.hostSeek : undefined}
           />
         )}
       </div>
 
-      {/* Host Mid-Screening Video Switcher */}
+      {/* Host Mid-Screening Video Switcher & Up Next Queue Drawer */}
       {switcherOpen && sync.role === "host" && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/60">
-          <div className="animate-drawer-in flex h-full w-full max-w-sm flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/60"
+          onClick={() => setSwitcherOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Switch video and manage Up Next queue"
+            onClick={(e) => e.stopPropagation()}
+            className="animate-drawer-in flex h-full w-full max-w-sm flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+          >
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3.5">
-              <h2 className="font-display-world text-base font-bold">Switch Screening Video</h2>
+              <h2 className="font-display-world text-base font-bold">Videos &amp; Up Next Queue</h2>
               <button
                 type="button"
                 onClick={() => setSwitcherOpen(false)}
@@ -516,48 +688,116 @@ export function RoomPage({ userDisplayName, getClerkToken }: RoomPageProps) {
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="flex-1 divide-y divide-[var(--border-subtle)] overflow-y-auto">
-              {libraryVideos.map((v) => {
-                const isCurrent = sync.roomState?.videoId === v.id;
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => {
-                      sync.hostSwitchMedia({
-                        videoId: v.id,
-                        videoTitle: v.title,
-                        videoUrl: v.media_url,
-                        posterUrl: v.poster_url,
-                        sourceType: v.source_type,
-                      });
-                      setSwitcherOpen(false);
-                    }}
-                    className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--bg-elevated)] cursor-pointer ${
-                      isCurrent ? "bg-[var(--accent-soft)]" : ""
-                    }`}
-                  >
-                    <div className="h-11 w-20 shrink-0 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-cinema)]">
-                      {v.poster_url && (
-                        <img src={v.poster_url} alt="" className="h-full w-full object-cover" />
-                      )}
+
+            <div className="flex-1 overflow-y-auto">
+              {/* Up Next Queue Section */}
+              {sync.roomState && sync.roomState.queue.length > 0 && (
+                <div className="border-b border-[var(--border-strong)] bg-[var(--bg-bar)]/70 p-3.5">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-amber)]">
+                      Up Next ({sync.roomState.queue.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => sync.hostQueueNext()}
+                      className="inline-flex items-center gap-1 rounded bg-[var(--accent-amber)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent-ink)] hover:bg-[var(--accent-amber-hover)] cursor-pointer"
+                    >
+                      <SkipForward className="h-3 w-3" />
+                      <span>Play Next</span>
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    {sync.roomState.queue.map((q, idx) => (
+                      <div
+                        key={q.id}
+                        className="flex items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
+                      >
+                        <span className="font-mono-tabular text-[10px] text-[var(--text-muted)]">
+                          {idx + 1}.
+                        </span>
+                        <span className="min-w-0 flex-1 truncate font-medium text-[var(--text-primary)]">
+                          {q.videoTitle}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => sync.hostQueueRemove(q.id)}
+                          aria-label={`Remove ${q.videoTitle} from queue`}
+                          className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--sync-error-text)] cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Library Picker */}
+              <div className="divide-y divide-[var(--border-subtle)]">
+                {libraryVideos.map((v) => {
+                  const isCurrent = sync.roomState?.videoId === v.id;
+                  return (
+                    <div
+                      key={v.id}
+                      className={`flex items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--bg-elevated)] ${
+                        isCurrent ? "bg-[var(--accent-soft)]" : ""
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sync.hostSwitchMedia({
+                            videoId: v.id,
+                            videoTitle: v.title,
+                            videoUrl: v.media_url,
+                            posterUrl: v.poster_url,
+                            sourceType: v.source_type,
+                          });
+                          setSwitcherOpen(false);
+                        }}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
+                      >
+                        <div className="relative h-11 w-20 shrink-0 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-cinema)]">
+                          {v.poster_url && (
+                            <img src={v.poster_url} alt="" className="h-full w-full object-cover" />
+                          )}
+                          <span className="absolute right-1 bottom-1 flex h-4 w-4 items-center justify-center rounded-full bg-black/75 text-white">
+                            <Play className="h-2.5 w-2.5 fill-current" />
+                          </span>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-bold text-[var(--text-primary)]">
+                            {v.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                            {v.category}
+                            {isCurrent ? " · Playing" : ""}
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          sync.hostQueueAdd({
+                            videoId: v.id,
+                            videoTitle: v.title,
+                            videoUrl: v.media_url,
+                            posterUrl: v.poster_url,
+                            sourceType: v.source_type,
+                            durationSec: v.duration_sec,
+                          })
+                        }
+                        title={`Add "${v.title}" to Up Next queue`}
+                        aria-label={`Queue ${v.title}`}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--accent-amber)] cursor-pointer"
+                      >
+                        <ListPlus className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-bold text-[var(--text-primary)]">
-                        {v.title}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                        {v.category}
-                      </p>
-                    </div>
-                    {isCurrent && (
-                      <span className="text-[10px] font-bold uppercase text-[var(--accent-amber)]">
-                        Now
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>

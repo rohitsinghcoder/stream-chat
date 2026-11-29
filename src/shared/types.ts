@@ -13,6 +13,8 @@ export interface VideoItem {
   is_sample: number;
   uploaded_by: string;
   created_at: number;
+  is_protected?: boolean;
+  can_delete?: boolean;
 }
 
 export interface RoomRecord {
@@ -22,12 +24,43 @@ export interface RoomRecord {
   host_name: string;
   video_id: string;
   is_active: number;
+  is_public: number;
+  participant_count: number;
+  is_playing: number;
+  last_active_at: number;
   created_at: number;
 }
 
 export type BufferingPolicy = "catchup" | "strict";
 export type ParticipantRole = "host" | "viewer";
 export type SyncStatus = "synced" | "nudging" | "seeking" | "buffering" | "local-missing";
+export type ReactionEmoji = "🔥" | "😂" | "😱" | "❤️" | "👏" | "🍿";
+
+export interface QueueVideoItem {
+  id: string;
+  videoId: string;
+  videoTitle: string;
+  videoUrl: string;
+  posterUrl: string;
+  sourceType: VideoSourceType;
+  durationSec?: number;
+  addedBy: string;
+}
+
+export interface LocalFileFingerprint {
+  fileName: string;
+  sizeBytes: number;
+  durationSec: number;
+  hash: string;
+}
+
+export interface RoomReaction {
+  id: string;
+  emoji: ReactionEmoji;
+  userName: string;
+  participantId: string;
+  createdAt: number;
+}
 
 export interface RoomPlaybackState {
   code: string;
@@ -46,6 +79,9 @@ export interface RoomPlaybackState {
   bufferingPolicy: BufferingPolicy;
   pausedForBuffer: boolean;
   bufferingUser: string;
+  isPublic: boolean;
+  queue: QueueVideoItem[];
+  localFileMeta: LocalFileFingerprint | null;
 }
 
 export interface ParticipantInfo {
@@ -72,10 +108,12 @@ export interface ChatMessage {
 
 // Client -> Server WebSocket Messages
 export type ClientWsMessage =
+  | { type: "join"; name: string; hostToken?: string; clerkToken?: string }
   | { type: "ping"; clientTs: number }
   | { type: "host:play"; mediaTime: number }
   | { type: "host:pause"; mediaTime: number }
   | { type: "host:seek"; mediaTime: number }
+  | { type: "host:heartbeat"; mediaTime: number }
   | { type: "host:rate"; playbackRate: number; mediaTime: number }
   | {
       type: "host:media";
@@ -86,7 +124,20 @@ export type ClientWsMessage =
       sourceType: VideoSourceType;
     }
   | { type: "host:policy"; bufferingPolicy: BufferingPolicy }
+  | { type: "host:visibility"; isPublic: boolean }
   | { type: "host:handoff"; targetParticipantId: string }
+  | {
+      type: "host:queue:add";
+      videoId: string;
+      videoTitle: string;
+      videoUrl: string;
+      posterUrl: string;
+      sourceType: VideoSourceType;
+      durationSec?: number;
+    }
+  | { type: "host:queue:remove"; queueItemId: string }
+  | { type: "host:queue:next" }
+  | { type: "host:file-meta"; meta: LocalFileFingerprint }
   | {
       type: "viewer:telemetry";
       rttMs: number;
@@ -95,7 +146,8 @@ export type ClientWsMessage =
       buffering: boolean;
     }
   | { type: "chat:send"; text: string; mediaTime: number }
-  | { type: "chat:typing"; isTyping: boolean };
+  | { type: "chat:typing"; isTyping: boolean }
+  | { type: "reaction:send"; emoji: ReactionEmoji };
 
 // Server -> Client WebSocket Messages
 export type ServerWsMessage =
@@ -117,7 +169,9 @@ export type ServerWsMessage =
       action?: string;
     }
   | { type: "participants"; participants: ParticipantInfo[] }
-  | { type: "role"; role: ParticipantRole }
+  | { type: "role"; role: ParticipantRole; hostToken?: string }
   | { type: "chat"; message: ChatMessage }
   | { type: "typing"; participantId: string; name: string; isTyping: boolean }
+  | { type: "presence"; event: "join" | "leave"; name: string; role: ParticipantRole }
+  | { type: "reaction"; reaction: RoomReaction }
   | { type: "error"; message: string };

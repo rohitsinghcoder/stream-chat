@@ -325,12 +325,15 @@ export function DendriteRootsStage({
 
     const seed = hashSeed(`${selectedVideo.id}-${growthNonce}`);
     const tree = buildDendriteTree(width, height, seed, isMobileView);
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     let rafId = 0;
     const startTs = performance.now();
 
     const draw = (now: number) => {
-      const elapsed = (now - startTs) / 1000;
+      const elapsed = reduceMotion ? 6.0 : (now - startTs) / 1000;
       ctx.clearRect(0, 0, width, height);
 
       const ink = "#120e07";

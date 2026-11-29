@@ -107,3 +107,41 @@ export function extractVideoMetadata(
     };
   });
 }
+
+/**
+ * Computes a fast (<5ms even on 10GB files) head + tail SHA-256 fingerprint for Local Sync
+ * so host & viewers can verify they loaded the exact same movie cut.
+ */
+export async function computeLocalFileFingerprint(
+  file: File,
+  durationSec: number
+): Promise<{ fileName: string; sizeBytes: number; durationSec: number; hash: string }> {
+  const CHUNK = 64 * 1024;
+  const head = await file.slice(0, Math.min(CHUNK, file.size)).arrayBuffer();
+  const tailStart = Math.max(0, file.size - CHUNK);
+  const tail = await file.slice(tailStart, file.size).arrayBuffer();
+
+  const sizeHeader = new TextEncoder().encode(`sc:${file.size}:`);
+  const combined = new Uint8Array(sizeHeader.byteLength + head.byteLength + tail.byteLength);
+  combined.set(sizeHeader, 0);
+  combined.set(new Uint8Array(head), sizeHeader.byteLength);
+  combined.set(new Uint8Array(tail), sizeHeader.byteLength + head.byteLength);
+
+  let hash = "";
+  if (typeof crypto !== "undefined" && crypto.subtle) {
+    const digest = await crypto.subtle.digest("SHA-256", combined);
+    hash = Array.from(new Uint8Array(digest))
+      .slice(0, 12)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  } else {
+    hash = `${file.size.toString(16)}-${Math.round(durationSec)}`;
+  }
+
+  return {
+    fileName: file.name.slice(0, 200),
+    sizeBytes: file.size,
+    durationSec: Number.isFinite(durationSec) ? Number(durationSec.toFixed(2)) : 0,
+    hash,
+  };
+}

@@ -72,6 +72,28 @@ function readInitialTheme(): AppTheme {
   }
 }
 
+const THEME_FONT_URLS: Partial<Record<AppTheme, string>> = {
+  light:
+    "https://fonts.googleapis.com/css2?family=Spectral:ital,wght@0,500;0,600;0,700;1,500&display=swap",
+  slipbox:
+    "https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap",
+  dendrite:
+    "https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&display=swap",
+};
+
+function ensureThemeFontLoaded(theme: AppTheme) {
+  if (typeof document === "undefined") return;
+  const href = THEME_FONT_URLS[theme];
+  if (!href) return;
+  const id = `sc-theme-font-${theme}`;
+  if (document.getElementById(id)) return;
+  const link = document.createElement("link");
+  link.id = id;
+  link.rel = "stylesheet";
+  link.href = href;
+  document.head.appendChild(link);
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<AppTheme>(readInitialTheme);
 
@@ -80,6 +102,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.dataset.theme = theme;
     root.classList.toggle("dark", theme === "dark");
     root.classList.toggle("light", theme !== "dark");
+    ensureThemeFontLoaded(theme);
     try {
       localStorage.setItem(STORAGE_KEY, theme);
     } catch {

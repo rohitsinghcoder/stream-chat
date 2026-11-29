@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { CheckCircle2, FileVideo, FolderSync, ImagePlus, Link2, Upload, X } from "lucide-react";
 import type { VideoItem } from "../../shared/types";
 import { createVideoEntry, uploadLocalMediaFile } from "../lib/api";
@@ -43,6 +43,17 @@ export function UploadDrawer({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !submitting) {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, submitting, onClose]);
+
   if (!open) return null;
 
   const resetForm = () => {
@@ -77,13 +88,28 @@ export function UploadDrawer({
   const handleCoverChosen = (file: File | null) => {
     if (!file) return;
     setCustomCoverFile(file);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setPreviewPoster(reader.result);
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxW = 640;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          setPreviewPoster(canvas.toDataURL("image/jpeg", 0.76));
+        }
+      } catch {
+        // ignore canvas error
+      } finally {
+        URL.revokeObjectURL(objectUrl);
       }
     };
-    reader.readAsDataURL(file);
+    img.onerror = () => URL.revokeObjectURL(objectUrl);
+    img.src = objectUrl;
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -204,8 +230,17 @@ export function UploadDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/75">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/75"
+      onClick={() => {
+        if (!submitting) {
+          resetForm();
+          onClose();
+        }
+      }}
+    >
       <div
+        onClick={(e) => e.stopPropagation()}
         className="animate-drawer-in flex h-full w-full max-w-md flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)]"
         role="dialog"
         aria-modal="true"

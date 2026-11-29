@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Crown, MessageSquare, Send, Users } from "lucide-react";
+import { ArrowDown, Crown, MessageSquare, Send, Users } from "lucide-react";
 import type { ChatMessage, ParticipantInfo, ParticipantRole } from "../../shared/types";
 import { formatTimecode } from "../lib/format";
 import { useTheme } from "../context/ThemeContext";
@@ -10,10 +10,28 @@ interface RoomSidebarProps {
   typingUsers: Record<string, string>;
   myParticipantId: string;
   myRole: ParticipantRole;
-  currentMediaTime: number;
+  getMediaTime: () => number;
+  compact?: boolean;
   onSendChat: (text: string, mediaTime: number) => void;
   onSendTyping: (isTyping: boolean) => void;
   onHandoffHost: (targetParticipantId: string) => void;
+  onSeekToTimestamp?: (mediaTime: number) => void;
+}
+
+const AVATAR_TONES = [
+  "bg-amber-500/20 text-amber-300",
+  "bg-emerald-500/20 text-emerald-300",
+  "bg-sky-500/20 text-sky-300",
+  "bg-rose-500/20 text-rose-300",
+  "bg-violet-500/20 text-violet-300",
+];
+
+function toneForName(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  }
+  return AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length];
 }
 
 export function RoomSidebar({
@@ -22,52 +40,122 @@ export function RoomSidebar({
   typingUsers,
   myParticipantId,
   myRole,
-  currentMediaTime,
+  getMediaTime,
+  compact = false,
   onSendChat,
   onSendTyping,
   onHandoffHost,
+  onSeekToTimestamp,
 }: RoomSidebarProps) {
   const { isLight } = useTheme();
   const [tab, setTab] = useState<"chat" | "people">("chat");
   const [draft, setDraft] = useState("");
   const [unreadCount, setUnreadCount] = useState(0);
+  const [showJumpBottom, setShowJumpBottom] = useState(false);
+
+  const scrollBoxRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const isNearBottomRef = useRef(true);
   const typingTimeoutRef = useRef<number | null>(null);
+  const lastTypingSentRef = useRef<number>(0);
   const prevMsgCountRef = useRef(messages.length);
+
+  // Respect user scrolling up instead of yanking them to bottom on every message
+  const handleScroll = () => {
+    const el = scrollBoxRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const near = distFromBottom < 72;
+    isNearBottomRef.current = near;
+    if (near) setShowJumpBottom(false);
+  };
+
+  const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
+    bottomRef.current?.scrollIntoView({ behavior });
+    isNearBottomRef.current = true;
+    setShowJumpBottom(false);
+  };
+
+  useEffect(() => {
+    const added = messages.length - prevMsgCountRef.current;
+    prevMsgCountRef.current = messages.length;
+
+    if (tab === "chat") {
+      setUnreadCount(0);
+      if (added > 0) {
+        if (isNearBottomRef.current) {
+          bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+        } else {
+          setShowJumpBottom(true);
+        }
+      }
+    } else if (added > 0) {
+      setUnreadCount((c) => c + added);
+    }
+  }, [messages.length, tab]);
 
   useEffect(() => {
     if (tab === "chat") {
       setUnreadCount(0);
-      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-    } else if (messages.length > prevMsgCountRef.current) {
-      setUnreadCount((c) => c + (messages.length - prevMsgCountRef.current));
+      bottomRef.current?.scrollIntoView({ behavior: "auto" });
+      isNearBottomRef.current = true;
+      setShowJumpBottom(false);
     }
-    prevMsgCountRef.current = messages.length;
-  }, [messages.length, tab]);
+  }, [tab]);
 
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
+    };
+  }, []);
+
+  // Debounced/throttled typing indicator (never floods a WS frame per keystroke)
   const handleInputChange = (val: string) => {
     setDraft(val);
-    onSendTyping(val.trim().length > 0);
-    if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
-    typingTimeoutRef.current = window.setTimeout(() => {
+    const hasText = val.trim().length > 0;
+    const now = Date.now();
+
+    if (hasText && now - lastTypingSentRef.current >= 1600) {
+      lastTypingSentRef.current = now;
+      onSendTyping(true);
+    } else if (!hasText && lastTypingSentRef.current > 0) {
+      lastTypingSentRef.current = 0;
       onSendTyping(false);
-    }, 1800);
+    }
+
+    if (typingTimeoutRef.current) window.clearTimeout(typingTimeoutRef.current);
+    if (hasText) {
+      typingTimeoutRef.current = window.setTimeout(() => {
+        lastTypingSentRef.current = 0;
+        onSendTyping(false);
+      }, 2200);
+    }
   };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
     if (!text) return;
-    onSendChat(text, currentMediaTime);
+    onSendChat(text, getMediaTime());
     setDraft("");
+    lastTypingSentRef.current = 0;
+    if (typingTimeoutRef.current) {
+      window.clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
     onSendTyping(false);
+    scrollToBottom("smooth");
   };
 
   const activeTypers = Object.values(typingUsers);
 
+  const shellClass = compact
+    ? "relative flex h-full w-full min-w-0 flex-col overflow-hidden bg-transparent"
+    : "relative flex h-[340px] w-full min-w-0 shrink-0 flex-col overflow-hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:h-auto lg:w-[296px] xl:w-[336px] lg:border-t-0 lg:border-l";
+
   return (
-    <aside className="relative flex h-[340px] w-full min-w-0 shrink-0 flex-col overflow-hidden border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:h-auto lg:w-[290px] xl:w-[336px] lg:border-t-0 lg:border-l">
-      {isLight && (
+    <aside className={shellClass}>
+      {isLight && !compact && (
         <img
           src="/art/botanical-ivy.jpg"
           alt=""
@@ -75,116 +163,179 @@ export function RoomSidebar({
           onError={(e) => {
             e.currentTarget.style.display = "none";
           }}
-          className="botanical-sprig-mask pointer-events-none absolute bottom-12 right-0 z-0 h-44 w-44 object-cover opacity-14 select-none"
+          className="botanical-sprig-mask pointer-events-none absolute right-0 bottom-12 z-0 h-44 w-44 object-cover opacity-14 select-none"
         />
       )}
-      {/* Tabs Header */}
-      <div className="grid grid-cols-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-        <button
-          type="button"
-          onClick={() => setTab("chat")}
-          className={`flex h-11 items-center justify-center gap-2 border-b-2 text-xs font-semibold transition-colors cursor-pointer ${
-            tab === "chat"
-              ? "border-[var(--accent-amber)] text-[var(--text-primary)]"
-              : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          <MessageSquare className="h-3.5 w-3.5" />
-          <span>Room Chat</span>
-          {unreadCount > 0 && (
-            <span className="font-mono-tabular rounded-full bg-[var(--accent-amber)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-ink)]">
-              {unreadCount}
-            </span>
-          )}
-        </button>
 
-        <button
-          type="button"
-          onClick={() => setTab("people")}
-          className={`flex h-11 items-center justify-center gap-2 border-b-2 text-xs font-semibold transition-colors cursor-pointer ${
-            tab === "people"
-              ? "border-[var(--accent-amber)] text-[var(--text-primary)]"
-              : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          <Users className="h-3.5 w-3.5" />
-          <span>Audience</span>
-          <span className="font-mono-tabular rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
-            {participants.length}
-          </span>
-        </button>
-      </div>
+      {/* Tabs Header (hidden in compact fullscreen chat overlay to maximize message area) */}
+      {!compact && (
+        <div className="grid grid-cols-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <button
+            type="button"
+            onClick={() => setTab("chat")}
+            className={`flex h-11 items-center justify-center gap-2 border-b-2 text-xs font-semibold transition-colors cursor-pointer ${
+              tab === "chat"
+                ? "border-[var(--accent-amber)] text-[var(--text-primary)]"
+                : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" />
+            <span>Room Chat</span>
+            {unreadCount > 0 && (
+              <span className="font-mono-tabular rounded-full bg-[var(--accent-amber)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-ink)]">
+                {unreadCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab("people")}
+            className={`flex h-11 items-center justify-center gap-2 border-b-2 text-xs font-semibold transition-colors cursor-pointer ${
+              tab === "people"
+                ? "border-[var(--accent-amber)] text-[var(--text-primary)]"
+                : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            <span>Audience</span>
+            <span className="font-mono-tabular rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
+              {participants.length}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* CHAT TAB */}
-      {tab === "chat" && (
+      {(compact || tab === "chat") && (
         <>
-          <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-            {messages.length === 0 ? (
-              <div className="py-10 text-center text-xs text-[var(--text-muted)]">
-                Say hello to the room—messages sync live with everyone watching.
-              </div>
-            ) : (
-              messages.map((m) => {
-                if (m.role === "system") {
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div
+              ref={scrollBoxRef}
+              onScroll={handleScroll}
+              className="flex-1 space-y-2 overflow-y-auto px-3.5 py-3.5"
+            >
+              {messages.length === 0 ? (
+                <div className="py-10 text-center text-xs text-[var(--text-muted)]">
+                  Say hello to the room—messages sync live with everyone watching.
+                </div>
+              ) : (
+                messages.map((m, idx) => {
+                  if (m.role === "system") {
+                    return (
+                      <div
+                        key={m.id}
+                        className="flex items-center justify-between gap-2 border-y border-[var(--border-subtle)]/70 py-1.5 text-[11px] text-[var(--text-muted)]"
+                      >
+                        <span className="truncate">{m.text}</span>
+                        <span className="font-mono-tabular shrink-0 text-[10px]">
+                          {formatTimecode(m.mediaTime)}
+                        </span>
+                      </div>
+                    );
+                  }
+
+                  const prev = idx > 0 ? messages[idx - 1] : null;
+                  const grouped =
+                    prev !== null &&
+                    prev.role !== "system" &&
+                    prev.userId === m.userId &&
+                    prev.userName === m.userName &&
+                    m.createdAt - prev.createdAt < 60_000;
+
+                  const initial = (m.userName.trim()[0] || "?").toUpperCase();
+
                   return (
                     <div
                       key={m.id}
-                      className="flex items-center justify-between gap-2 border-y border-[var(--border-subtle)]/70 py-1.5 text-[11px] text-[var(--text-muted)]"
+                      className={
+                        isLight && !compact
+                          ? `${grouped ? "mt-1" : "mt-2"} space-y-0.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-cinema)]/75 px-3.5 py-2`
+                          : grouped
+                            ? "pl-7"
+                            : "pt-1.5 space-y-1"
+                      }
                     >
-                      <span className="truncate">{m.text}</span>
-                      <span className="font-mono-tabular shrink-0 text-[10px]">
-                        {formatTimecode(m.mediaTime)}
-                      </span>
+                      {!grouped && (
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            {!(isLight && !compact) && (
+                              <span
+                                aria-hidden="true"
+                                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                                  m.role === "host"
+                                    ? "bg-[var(--accent-soft)] text-[var(--accent-amber)]"
+                                    : toneForName(m.userName)
+                                }`}
+                              >
+                                {initial}
+                              </span>
+                            )}
+                            <span
+                              className={`truncate text-xs font-semibold ${
+                                m.role === "host"
+                                  ? "text-[var(--accent-amber)]"
+                                  : "text-[var(--text-primary)]"
+                              }`}
+                            >
+                              {m.userName}
+                            </span>
+                            {m.role === "host" && (
+                              <span
+                                className={`inline-flex items-center gap-0.5 bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--accent-amber)] ${
+                                  isLight && !compact ? "rounded-full" : "rounded"
+                                }`}
+                              >
+                                Host
+                              </span>
+                            )}
+                          </div>
+
+                          {myRole === "host" && onSeekToTimestamp ? (
+                            <button
+                              type="button"
+                              onClick={() => onSeekToTimestamp(m.mediaTime)}
+                              title={`Jump room to ${formatTimecode(m.mediaTime)}`}
+                              className="font-mono-tabular shrink-0 rounded px-1 py-0.5 text-[10px] text-[var(--text-muted)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent-amber)] cursor-pointer"
+                            >
+                              {formatTimecode(m.mediaTime)}
+                            </button>
+                          ) : (
+                            <span className="font-mono-tabular shrink-0 text-[10px] text-[var(--text-muted)]">
+                              {formatTimecode(m.mediaTime)}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <p
+                        className={`break-words text-[13px] leading-relaxed text-[var(--text-primary)] ${
+                          !grouped && !(isLight && !compact) ? "pl-6.5" : ""
+                        }`}
+                      >
+                        {m.text}
+                      </p>
                     </div>
                   );
-                }
+                })
+              )}
+              <div ref={bottomRef} />
+            </div>
 
-                return (
-                  <div
-                    key={m.id}
-                    className={
-                      isLight
-                        ? "space-y-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-cinema)]/75 px-3.5 py-2.5"
-                        : "space-y-1"
-                    }
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className={`truncate text-xs font-semibold ${
-                            m.role === "host"
-                              ? "text-[var(--accent-amber)]"
-                              : "text-[var(--text-primary)]"
-                          }`}
-                        >
-                          {m.userName}
-                        </span>
-                        {m.role === "host" && (
-                          <span
-                            className={`inline-flex items-center gap-0.5 bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--accent-amber)] ${
-                              isLight ? "rounded-full" : "rounded"
-                            }`}
-                          >
-                            Host
-                          </span>
-                        )}
-                      </div>
-                      <span className="font-mono-tabular shrink-0 text-[10px] text-[var(--text-muted)]">
-                        {formatTimecode(m.mediaTime)}
-                      </span>
-                    </div>
-                    <p className="break-words text-[13px] leading-relaxed text-[var(--text-primary)]">
-                      {m.text}
-                    </p>
-                  </div>
-                );
-              })
+            {/* New Messages Jump Pill when scrolled up */}
+            {showJumpBottom && (
+              <button
+                type="button"
+                onClick={() => scrollToBottom("smooth")}
+                className="absolute bottom-2 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-semibold text-[var(--accent-amber)] shadow-lg cursor-pointer"
+              >
+                <ArrowDown className="h-3 w-3" />
+                <span>New messages</span>
+              </button>
             )}
-            <div ref={bottomRef} />
           </div>
 
           {/* Typing Indicator & Composer */}
-          <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+          <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-3">
             {activeTypers.length > 0 && (
               <p className="mb-1.5 truncate text-[11px] text-[var(--text-muted)]">
                 {activeTypers.join(", ")} {activeTypers.length === 1 ? "is" : "are"} typing…
@@ -214,7 +365,7 @@ export function RoomSidebar({
       )}
 
       {/* AUDIENCE / LIVE SYNC TELEMETRY TAB */}
-      {tab === "people" && (
+      {!compact && tab === "people" && (
         <div className="flex-1 overflow-y-auto">
           <div className="grid grid-cols-[1fr_auto_auto] gap-2 border-b border-[var(--border-subtle)] px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             <span>Member</span>

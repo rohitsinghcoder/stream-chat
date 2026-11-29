@@ -3,13 +3,18 @@ import type {
   BufferingPolicy,
   ChatMessage,
   ClientWsMessage,
+  LocalFileFingerprint,
   ParticipantInfo,
   ParticipantRole,
+  ReactionEmoji,
   RoomPlaybackState,
+  RoomReaction,
   ServerWsMessage,
   SyncStatus,
   VideoSourceType,
 } from "../../shared/types";
+import { MonotonicClockEstimator, computeExpectedMediaTime } from "../../shared/syncMath";
+import { clearHostToken, rememberRecentRoom, saveHostToken } from "../lib/api";
 
 export type ConnectionState = "idle" | "connecting" | "connected" | "reconnecting" | "error";
 
@@ -36,15 +41,31 @@ export function useRoomSync({
   const [participants, setParticipants] = useState<ParticipantInfo[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
+  const [reactions, setReactions] = useState<RoomReaction[]>([]);
   const [rttMs, setRttMs] = useState<number>(0);
   const [lastActionNotice, setLastActionNotice] = useState<string>("");
 
   const wsRef = useRef<WebSocket | null>(null);
-  const clockOffsetRef = useRef<number>(0);
-  const bestRttRef = useRef<number>(Number.POSITIVE_INFINITY);
+  const clockRef = useRef<MonotonicClockEstimator>(new MonotonicClockEstimator());
   const reconnectTimerRef = useRef<number | null>(null);
   const pingIntervalRef = useRef<number | null>(null);
+  const burstTimersRef = useRef<number[]>([]);
   const noticeTimerRef = useRef<number | null>(null);
+  const typingExpiryRef = useRef<Map<string, number>>(new Map());
+  const reactionTimersRef = useRef<Set<number>>(new Set());
+
+  // Keep latest tokens in refs so async Clerk token resolution or hostToken rotation
+  // never causes a redundant WebSocket disconnect/reconnect cycle.
+  const hostTokenRef = useRef(hostToken);
+  hostTokenRef.current = hostToken;
+  const clerkTokenRef = useRef(clerkToken);
+  clerkTokenRef.current = clerkToken;
+
+  const showNotice = useCallback((text: string) => {
+    setLastActionNotice(text);
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setLastActionNotice(""), 2400);
+  }, []);
 
   const send = useCallback((msg: ClientWsMessage) => {
     const ws = wsRef.current;
@@ -53,26 +74,23 @@ export function useRoomSync({
     }
   }, []);
 
-  /** Computes the authoritative server Unix timestamp right now */
+  /** Computes the authoritative server Unix timestamp right now using monotonic performance.now() */
   const getServerNow = useCallback(() => {
-    return Date.now() + clockOffsetRef.current;
+    return clockRef.current.getServerNow(performance.now());
   }, []);
 
   /** Computes where the video should be at this exact millisecond */
   const computeExpectedTime = useCallback(
     (state: RoomPlaybackState | null): number => {
-      if (!state) return 0;
-      if (!state.isPlaying || state.pausedForBuffer) {
-        return state.anchorTime;
-      }
-      const elapsedSec = Math.max(0, (getServerNow() - state.anchorServerTs) / 1000);
-      return state.anchorTime + elapsedSec * state.playbackRate;
+      return computeExpectedMediaTime(state, getServerNow());
     },
     [getServerNow]
   );
 
   useEffect(() => {
     if (!enabled || !code || !displayName) return;
+
+    rememberRecentRoom(code);
 
     let cancelled = false;
     let attempt = 0;
@@ -86,6 +104,10 @@ export function useRoomSync({
         window.clearInterval(pingIntervalRef.current);
         pingIntervalRef.current = null;
       }
+      for (const id of burstTimersRef.current) {
+        window.clearTimeout(id);
+      }
+      burstTimersRef.current = [];
     };
 
     const connect = () => {
@@ -94,15 +116,10 @@ export function useRoomSync({
       setErrorMsg("");
 
       const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const params = new URLSearchParams({
-        name: displayName,
-        hostToken: hostToken || "",
-      });
-      if (clerkToken) params.set("clerkToken", clerkToken);
-
+      // Zero tokens in query string — authentication happens in first WebSocket frame!
       const wsUrl = `${proto}//${window.location.host}/ws/room/${encodeURIComponent(
         code.toUpperCase()
-      )}?${params.toString()}`;
+      )}`;
 
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
@@ -110,24 +127,35 @@ export function useRoomSync({
       ws.onopen = () => {
         if (cancelled) return;
         attempt = 0;
-        bestRttRef.current = Number.POSITIVE_INFINITY;
+        clockRef.current.reset();
         setConnectionState("connected");
 
-        // Burst of 5 quick NTP-style clock pings to lock minimum RTT offset
-        for (let i = 0; i < 5; i++) {
-          window.setTimeout(() => {
+        // 1. Authenticated join handshake frame
+        ws.send(
+          JSON.stringify({
+            type: "join",
+            name: displayName,
+            hostToken: hostTokenRef.current || undefined,
+            clerkToken: clerkTokenRef.current || undefined,
+          } satisfies ClientWsMessage)
+        );
+
+        // 2. Burst of 4 monotonic NTP-style pings to lock minimum-RTT offset
+        for (let i = 0; i < 4; i++) {
+          const tid = window.setTimeout(() => {
             if (ws.readyState === WebSocket.OPEN) {
-              ws.send(JSON.stringify({ type: "ping", clientTs: Date.now() }));
+              ws.send(JSON.stringify({ type: "ping", clientTs: performance.now() }));
             }
-          }, i * 160);
+          }, i * 150);
+          burstTimersRef.current.push(tid);
         }
 
-        // Ongoing clock-drift keepalive every 12 seconds
+        // 3. Steady-state clock recalibration every 20s (lower DO wakeups than 12s)
         pingIntervalRef.current = window.setInterval(() => {
           if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: "ping", clientTs: Date.now() }));
+            ws.send(JSON.stringify({ type: "ping", clientTs: performance.now() }));
           }
-        }, 12000);
+        }, 20_000);
       };
 
       ws.onmessage = (ev) => {
@@ -140,18 +168,12 @@ export function useRoomSync({
         }
 
         if (msg.type === "pong") {
-          const now = Date.now();
-          const rtt = Math.max(1, now - msg.clientTs);
-          const estimatedOffset = msg.serverTs + rtt / 2 - now;
-
-          // Keep the lowest-RTT sample during initial burst, then smooth EWMA
-          if (rtt <= bestRttRef.current) {
-            bestRttRef.current = rtt;
-            clockOffsetRef.current = estimatedOffset;
-          } else {
-            clockOffsetRef.current = clockOffsetRef.current * 0.8 + estimatedOffset * 0.2;
-          }
-          setRttMs(Math.round(rtt));
+          const { rttMs: measuredRtt } = clockRef.current.recordPong(
+            msg.clientTs,
+            msg.serverTs,
+            performance.now()
+          );
+          setRttMs(measuredRtt);
           return;
         }
 
@@ -161,16 +183,14 @@ export function useRoomSync({
           setRoomState(msg.state);
           setParticipants(msg.participants);
           setMessages(msg.messages);
-          clockOffsetRef.current = msg.serverTs - Date.now();
+          clockRef.current.seedFromServerTs(msg.serverTs, performance.now());
           return;
         }
 
         if (msg.type === "sync") {
           setRoomState(msg.state);
           if (msg.actorName && msg.action) {
-            setLastActionNotice(`${msg.actorName} · ${msg.action}`);
-            if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-            noticeTimerRef.current = window.setTimeout(() => setLastActionNotice(""), 2400);
+            showNotice(`${msg.actorName} · ${msg.action}`);
           }
           return;
         }
@@ -182,6 +202,13 @@ export function useRoomSync({
 
         if (msg.type === "role") {
           setRole(msg.role);
+          if (msg.role === "host" && msg.hostToken) {
+            hostTokenRef.current = msg.hostToken;
+            saveHostToken(code, msg.hostToken);
+          } else if (msg.role === "viewer") {
+            hostTokenRef.current = "";
+            clearHostToken(code);
+          }
           return;
         }
 
@@ -193,7 +220,32 @@ export function useRoomSync({
           return;
         }
 
+        if (msg.type === "presence") {
+          showNotice(
+            msg.event === "join"
+              ? `${msg.name} joined${msg.role === "host" ? " as Host" : ""}`
+              : `${msg.name} left the room`
+          );
+          return;
+        }
+
+        if (msg.type === "reaction") {
+          setReactions((prev) => [...prev.slice(-14), msg.reaction]);
+          const tid = window.setTimeout(() => {
+            reactionTimersRef.current.delete(tid);
+            setReactions((prev) => prev.filter((r) => r.id !== msg.reaction.id));
+          }, 2600);
+          reactionTimersRef.current.add(tid);
+          return;
+        }
+
         if (msg.type === "typing") {
+          const existingTimer = typingExpiryRef.current.get(msg.participantId);
+          if (existingTimer) {
+            window.clearTimeout(existingTimer);
+            typingExpiryRef.current.delete(msg.participantId);
+          }
+
           setTypingUsers((prev) => {
             const next = { ...prev };
             if (msg.isTyping) {
@@ -203,6 +255,20 @@ export function useRoomSync({
             }
             return next;
           });
+
+          // Auto-expire typing indicator after 4s in case a stop packet is lost
+          if (msg.isTyping) {
+            const expTimer = window.setTimeout(() => {
+              typingExpiryRef.current.delete(msg.participantId);
+              setTypingUsers((prev) => {
+                if (!(msg.participantId in prev)) return prev;
+                const next = { ...prev };
+                delete next[msg.participantId];
+                return next;
+              });
+            }, 4000);
+            typingExpiryRef.current.set(msg.participantId, expTimer);
+          }
           return;
         }
 
@@ -222,7 +288,7 @@ export function useRoomSync({
 
       ws.onerror = () => {
         if (!cancelled) {
-          setErrorMsg("Connection interrupted—reconnecting to room server...");
+          setErrorMsg("Connection interrupted—reconnecting to room server…");
         }
       };
     };
@@ -233,12 +299,20 @@ export function useRoomSync({
       cancelled = true;
       clearTimers();
       if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+      for (const tid of typingExpiryRef.current.values()) {
+        window.clearTimeout(tid);
+      }
+      typingExpiryRef.current.clear();
+      for (const tid of reactionTimersRef.current) {
+        window.clearTimeout(tid);
+      }
+      reactionTimersRef.current.clear();
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
       }
     };
-  }, [code, displayName, hostToken, clerkToken, enabled]);
+  }, [code, displayName, enabled, showNotice]);
 
   const hostPlay = useCallback(
     (mediaTime: number) => send({ type: "host:play", mediaTime }),
@@ -250,6 +324,10 @@ export function useRoomSync({
   );
   const hostSeek = useCallback(
     (mediaTime: number) => send({ type: "host:seek", mediaTime }),
+    [send]
+  );
+  const hostHeartbeat = useCallback(
+    (mediaTime: number) => send({ type: "host:heartbeat", mediaTime }),
     [send]
   );
   const hostRate = useCallback(
@@ -271,6 +349,30 @@ export function useRoomSync({
     (bufferingPolicy: BufferingPolicy) => send({ type: "host:policy", bufferingPolicy }),
     [send]
   );
+  const hostSetVisibility = useCallback(
+    (isPublic: boolean) => send({ type: "host:visibility", isPublic }),
+    [send]
+  );
+  const hostQueueAdd = useCallback(
+    (payload: {
+      videoId: string;
+      videoTitle: string;
+      videoUrl: string;
+      posterUrl: string;
+      sourceType: VideoSourceType;
+      durationSec?: number;
+    }) => send({ type: "host:queue:add", ...payload }),
+    [send]
+  );
+  const hostQueueRemove = useCallback(
+    (queueItemId: string) => send({ type: "host:queue:remove", queueItemId }),
+    [send]
+  );
+  const hostQueueNext = useCallback(() => send({ type: "host:queue:next" }), [send]);
+  const hostShareFileMeta = useCallback(
+    (meta: LocalFileFingerprint) => send({ type: "host:file-meta", meta }),
+    [send]
+  );
   const hostHandoff = useCallback(
     (targetParticipantId: string) => send({ type: "host:handoff", targetParticipantId }),
     [send]
@@ -288,6 +390,10 @@ export function useRoomSync({
     (isTyping: boolean) => send({ type: "chat:typing", isTyping }),
     [send]
   );
+  const sendReaction = useCallback(
+    (emoji: ReactionEmoji) => send({ type: "reaction:send", emoji }),
+    [send]
+  );
 
   return {
     connectionState,
@@ -298,18 +404,26 @@ export function useRoomSync({
     participants,
     messages,
     typingUsers,
+    reactions,
     rttMs,
     lastActionNotice,
     computeExpectedTime,
     hostPlay,
     hostPause,
     hostSeek,
+    hostHeartbeat,
     hostRate,
     hostSwitchMedia,
     hostSetPolicy,
+    hostSetVisibility,
+    hostQueueAdd,
+    hostQueueRemove,
+    hostQueueNext,
+    hostShareFileMeta,
     hostHandoff,
     sendTelemetry,
     sendChat,
     sendTyping,
+    sendReaction,
   };
 }

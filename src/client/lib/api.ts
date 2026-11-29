@@ -11,29 +11,95 @@ export interface ActiveRoomSummary {
   created_at: number;
   participant_count?: number;
   is_playing?: boolean;
+  is_public?: boolean;
 }
 
 const HOST_TOKEN_PREFIX = "streamchat_host_token_";
+const DELETE_TOKEN_PREFIX = "streamchat_del_token_";
+const RECENT_ROOMS_KEY = "streamchat_recent_rooms";
 const GUEST_NAME_KEY = "streamchat_display_name";
 
 export function saveHostToken(code: string, token: string) {
   try {
-    sessionStorage.setItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`, token);
-    localStorage.setItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`, token);
+    const key = `${HOST_TOKEN_PREFIX}${code.toUpperCase()}`;
+    sessionStorage.setItem(key, token);
+    localStorage.setItem(key, token);
   } catch {
     // ignore storage limits
   }
 }
 
+export function clearHostToken(code: string) {
+  try {
+    const key = `${HOST_TOKEN_PREFIX}${code.toUpperCase()}`;
+    sessionStorage.removeItem(key);
+    localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
 export function getHostToken(code: string): string {
   try {
-    return (
-      sessionStorage.getItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`) ||
-      localStorage.getItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`) ||
-      ""
-    );
+    const key = `${HOST_TOKEN_PREFIX}${code.toUpperCase()}`;
+    return sessionStorage.getItem(key) || localStorage.getItem(key) || "";
   } catch {
     return "";
+  }
+}
+
+export function saveVideoDeleteToken(videoId: string, token: string) {
+  try {
+    localStorage.setItem(`${DELETE_TOKEN_PREFIX}${videoId}`, token);
+  } catch {
+    // ignore
+  }
+}
+
+export function getVideoDeleteToken(videoId: string): string {
+  try {
+    return localStorage.getItem(`${DELETE_TOKEN_PREFIX}${videoId}`) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function removeVideoDeleteToken(videoId: string) {
+  try {
+    localStorage.removeItem(`${DELETE_TOKEN_PREFIX}${videoId}`);
+  } catch {
+    // ignore
+  }
+}
+
+export function canClientDeleteVideo(video: VideoItem): boolean {
+  if (video.is_protected || video.is_sample === 1 || video.id.startsWith("vault-")) {
+    return false;
+  }
+  return Boolean(video.can_delete || getVideoDeleteToken(video.id));
+}
+
+export function rememberRecentRoom(code: string) {
+  const clean = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!clean) return;
+  try {
+    const prev = getRecentRoomCodes().filter((c) => c !== clean);
+    localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify([clean, ...prev].slice(0, 12)));
+  } catch {
+    // ignore
+  }
+}
+
+export function getRecentRoomCodes(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_ROOMS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((c): c is string => typeof c === "string" && c.length >= 4)
+      : [];
+  } catch {
+    return [];
   }
 }
 
@@ -53,8 +119,11 @@ export function getSavedDisplayName(): string {
   }
 }
 
-export async function fetchVideos(): Promise<VideoItem[]> {
-  const res = await fetch("/api/videos");
+export async function fetchVideos(clerkToken?: string | null): Promise<VideoItem[]> {
+  const headers: Record<string, string> = {};
+  if (clerkToken) headers.Authorization = `Bearer ${clerkToken}`;
+
+  const res = await fetch("/api/videos", { headers });
   if (!res.ok) throw new Error("Failed to load screening library");
   const data = (await res.json()) as { videos: VideoItem[] };
   return data.videos;
@@ -82,20 +151,34 @@ export async function createVideoEntry(
     headers,
     body: JSON.stringify(payload),
   });
-  const data = (await res.json()) as { video?: VideoItem; error?: string };
+  const data = (await res.json()) as {
+    video?: VideoItem;
+    deleteToken?: string;
+    error?: string;
+  };
   if (!res.ok || !data.video) {
     throw new Error(data.error || "Could not add video to library");
+  }
+  if (data.deleteToken) {
+    saveVideoDeleteToken(data.video.id, data.deleteToken);
   }
   return data.video;
 }
 
-export async function deleteVideoEntry(id: string): Promise<void> {
+export async function deleteVideoEntry(id: string, clerkToken?: string | null): Promise<void> {
+  const headers: Record<string, string> = {};
+  if (clerkToken) headers.Authorization = `Bearer ${clerkToken}`;
+  const delToken = getVideoDeleteToken(id);
+  if (delToken) headers["X-Delete-Token"] = delToken;
+
   const res = await fetch(`/api/videos/${encodeURIComponent(id)}`, {
     method: "DELETE",
+    headers,
   });
   const data = (await res.json()) as { ok?: boolean; deletedMediaUrl?: string; error?: string };
   if (!res.ok) throw new Error(data.error || "Could not delete video");
 
+  removeVideoDeleteToken(id);
   if (data.deletedMediaUrl && data.deletedMediaUrl.startsWith("/local-media/")) {
     await fetch(data.deletedMediaUrl, { method: "DELETE" }).catch(() => {});
   }
@@ -112,7 +195,10 @@ export function uploadLocalMediaFile(
       "POST",
       `/local-upload?filename=${encodeURIComponent(file.name)}&kind=${encodeURIComponent(kind)}`
     );
-    xhr.setRequestHeader("Content-Type", file.type || (kind === "image" ? "image/jpeg" : "video/mp4"));
+    xhr.setRequestHeader(
+      "Content-Type",
+      file.type || (kind === "image" ? "image/jpeg" : "video/mp4")
+    );
 
     xhr.upload.onprogress = (ev) => {
       if (ev.lengthComputable && ev.total > 0) {
@@ -152,7 +238,7 @@ export function uploadLocalMediaFile(
         reject(
           new Error(
             xhr.status === 404
-              ? "Direct file upload needs local dev mode or a connected cloud bucket. Use Direct URL or Synced Local File mode instead."
+              ? "Direct file upload needs local dev mode. Use Direct URL or Synced Local File mode in production."
               : `Upload failed with status ${xhr.status}`
           )
         );
@@ -164,15 +250,20 @@ export function uploadLocalMediaFile(
   });
 }
 
-export async function fetchActiveRooms(): Promise<ActiveRoomSummary[]> {
-  const res = await fetch("/api/rooms");
+export async function fetchActiveRooms(clerkToken?: string | null): Promise<ActiveRoomSummary[]> {
+  const headers: Record<string, string> = {};
+  if (clerkToken) headers.Authorization = `Bearer ${clerkToken}`;
+  const recentCodes = getRecentRoomCodes();
+  const qs = recentCodes.length > 0 ? `?codes=${encodeURIComponent(recentCodes.join(","))}` : "";
+
+  const res = await fetch(`/api/rooms${qs}`, { headers });
   if (!res.ok) return [];
   const data = (await res.json()) as { rooms: ActiveRoomSummary[] };
   return data.rooms || [];
 }
 
 export async function createRoom(
-  payload: { videoId: string; roomTitle?: string; hostName: string },
+  payload: { videoId: string; roomTitle?: string; hostName: string; isPublic?: boolean },
   clerkToken?: string | null
 ): Promise<{ code: string; hostToken: string; state: RoomPlaybackState }> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -193,6 +284,7 @@ export async function createRoom(
     throw new Error(data.error || "Failed to create screening room");
   }
   saveHostToken(data.code, data.hostToken);
+  rememberRecentRoom(data.code);
   return { code: data.code, hostToken: data.hostToken, state: data.state };
 }
 

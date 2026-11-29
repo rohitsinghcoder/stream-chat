@@ -4,85 +4,152 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
-import Hls from "hls.js";
 import {
+  Captions,
   Check,
   ChevronDown,
   FolderOpen,
+  Keyboard,
   Lock,
   Maximize,
+  MessageSquare,
   Minimize,
   Pause,
+  PictureInPicture2,
   Play,
   RefreshCw,
   RotateCcw,
   RotateCw,
-  ShieldAlert,
+  SkipForward,
+  Smile,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import type {
   BufferingPolicy,
+  LocalFileFingerprint,
   ParticipantRole,
+  ReactionEmoji,
   RoomPlaybackState,
+  RoomReaction,
   SyncStatus,
 } from "../../shared/types";
-import { formatTimecode } from "../lib/format";
+import { evaluateDriftCorrection } from "../../shared/syncMath";
+import { ALLOWED_REACTIONS, convertSubtitlesToVtt } from "../../shared/validation";
+import { computeLocalFileFingerprint, formatTimecode } from "../lib/format";
+import { useHlsSource } from "../hooks/useHlsSource";
+import {
+  compareLocalFiles,
+  PlayerOverlays,
+  type LocalFileMatchState,
+} from "./player/PlayerOverlays";
 
 interface SyncedPlayerProps {
   roomState: RoomPlaybackState;
   role: ParticipantRole;
   rttMs: number;
   lastActionNotice: string;
+  reactions: RoomReaction[];
+  unreadChatCount?: number;
+  fullscreenChatSlot?: ReactNode;
+  mediaTimeRef: MutableRefObject<number>;
   computeExpectedTime: (state: RoomPlaybackState | null) => number;
   onHostPlay: (mediaTime: number) => void;
   onHostPause: (mediaTime: number) => void;
   onHostSeek: (mediaTime: number) => void;
+  onHostHeartbeat: (mediaTime: number) => void;
   onHostRate: (rate: number, mediaTime: number) => void;
   onHostPolicy: (policy: BufferingPolicy) => void;
+  onHostQueueNext: () => void;
+  onHostShareFileMeta: (meta: LocalFileFingerprint) => void;
+  onSendReaction: (emoji: ReactionEmoji) => void;
   onTelemetry: (payload: {
     rttMs: number;
     driftMs: number;
     syncStatus: SyncStatus;
     buffering: boolean;
   }) => void;
-  onMediaTimeUpdate?: (timeSec: number) => void;
 }
 
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const VOLUME_STORAGE_KEY = "streamchat_volume";
+const MUTED_STORAGE_KEY = "streamchat_muted";
+
+function readStoredVolume(): number {
+  try {
+    const raw = localStorage.getItem(VOLUME_STORAGE_KEY);
+    if (raw !== null) {
+      const n = parseFloat(raw);
+      if (Number.isFinite(n) && n >= 0 && n <= 1) return n;
+    }
+  } catch {
+    // ignore
+  }
+  return 0.9;
+}
+
+function readStoredMuted(): boolean {
+  try {
+    return localStorage.getItem(MUTED_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export function SyncedPlayer({
   roomState,
   role,
   rttMs,
   lastActionNotice,
+  reactions,
+  unreadChatCount = 0,
+  fullscreenChatSlot,
+  mediaTimeRef,
   computeExpectedTime,
   onHostPlay,
   onHostPause,
   onHostSeek,
+  onHostHeartbeat,
   onHostRate,
   onHostPolicy,
+  onHostQueueNext,
+  onHostShareFileMeta,
+  onSendReaction,
   onTelemetry,
-  onMediaTimeUpdate,
 }: SyncedPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const hlsRef = useRef<Hls | null>(null);
   const localFileInputRef = useRef<HTMLInputElement | null>(null);
+  const subtitleInputRef = useRef<HTMLInputElement | null>(null);
   const scrubTrackRef = useRef<HTMLDivElement | null>(null);
   const volumeTrackRef = useRef<HTMLDivElement | null>(null);
   const speedMenuRef = useRef<HTMLDivElement | null>(null);
+  const subtitleMenuRef = useRef<HTMLDivElement | null>(null);
+  const reactionMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [localObjectUrl, setLocalObjectUrl] = useState<string>("");
   const [localFileName, setLocalFileName] = useState<string>("");
+  const [localFileRefObj, setLocalFileRefObj] = useState<File | null>(null);
+  const [myLocalMeta, setMyLocalMeta] = useState<LocalFileFingerprint | null>(null);
+
+  const [subtitleRawText, setSubtitleRawText] = useState<string>("");
+  const [subtitleName, setSubtitleName] = useState<string>("");
+  const [subtitleOffsetSec, setSubtitleOffsetSec] = useState<number>(0);
+  const [subtitleEnabled, setSubtitleEnabled] = useState<boolean>(true);
+  const [subtitleVttUrl, setSubtitleVttUrl] = useState<string>("");
+
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
   const [bufferedPct, setBufferedPct] = useState<number>(0);
-  const [volume, setVolume] = useState<number>(0.9);
-  const [muted, setMuted] = useState<boolean>(false);
+  const [volume, setVolume] = useState<number>(readStoredVolume);
+  const [muted, setMuted] = useState<boolean>(readStoredMuted);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [fullscreenChatOpen, setFullscreenChatOpen] = useState<boolean>(false);
   const [needsInteraction, setNeedsInteraction] = useState<boolean>(false);
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("synced");
@@ -92,7 +159,12 @@ export function SyncedPlayer({
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [hoverPct, setHoverPct] = useState<number>(0);
   const [speedMenuOpen, setSpeedMenuOpen] = useState<boolean>(false);
-  const [centerFlash, setCenterFlash] = useState<"play" | "pause" | null>(null);
+  const [subtitleMenuOpen, setSubtitleMenuOpen] = useState<boolean>(false);
+  const [reactionMenuOpen, setReactionMenuOpen] = useState<boolean>(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [centerFlash, setCenterFlash] = useState<"play" | "pause" | "back" | "forward" | null>(
+    null
+  );
   const [mediaError, setMediaError] = useState<string>("");
   const [isMobileLandscape, setIsMobileLandscape] = useState<boolean>(false);
   const [controlsVisible, setControlsVisible] = useState<boolean>(true);
@@ -101,34 +173,84 @@ export function SyncedPlayer({
   const isLocalSyncMode = roomState.sourceType === "local-sync";
   const effectiveSrc = isLocalSyncMode ? localObjectUrl : roomState.videoUrl;
   const isImmersive = isFullscreen || isMobileLandscape;
+  const pipSupported = typeof document !== "undefined" && Boolean(document.pictureInPictureEnabled);
 
-  const lastTelemetryRef = useRef<number>(0);
+  const lastTelemetryRef = useRef<{ ts: number; status: SyncStatus; buffering: boolean }>({
+    ts: 0,
+    status: "synced",
+    buffering: false,
+  });
+  const lastHeartbeatTsRef = useRef<number>(0);
+  const wasNudgingRef = useRef<boolean>(false);
   const flashTimerRef = useRef<number | null>(null);
   const hideControlsTimerRef = useRef<number | null>(null);
+  const lastTapRef = useRef<{ ts: number; side: "left" | "right" | "center" }>({
+    ts: 0,
+    side: "center",
+  });
   const roomStateRef = useRef(roomState);
   roomStateRef.current = roomState;
 
-  // Close speed menu on outside click
+  const localFileMatch: LocalFileMatchState = compareLocalFiles(
+    roomState.localFileMeta,
+    myLocalMeta
+  );
+
+  // Dynamically load hls.js only for .m3u8 streams with automatic recovery
+  const handleMediaError = useCallback((msg: string) => setMediaError(msg), []);
+  useHlsSource(videoRef, effectiveSrc, handleMediaError);
+
+  // Close popovers on outside click / Escape
   useEffect(() => {
-    if (!speedMenuOpen) return;
+    if (!speedMenuOpen && !subtitleMenuOpen && !reactionMenuOpen) return;
     const onDocDown = (e: MouseEvent) => {
-      if (speedMenuRef.current && !speedMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (speedMenuOpen && speedMenuRef.current && !speedMenuRef.current.contains(target)) {
         setSpeedMenuOpen(false);
+      }
+      if (
+        subtitleMenuOpen &&
+        subtitleMenuRef.current &&
+        !subtitleMenuRef.current.contains(target)
+      ) {
+        setSubtitleMenuOpen(false);
+      }
+      if (
+        reactionMenuOpen &&
+        reactionMenuRef.current &&
+        !reactionMenuRef.current.contains(target)
+      ) {
+        setReactionMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSpeedMenuOpen(false);
+        setSubtitleMenuOpen(false);
+        setReactionMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", onDocDown);
-    return () => document.removeEventListener("mousedown", onDocDown);
-  }, [speedMenuOpen]);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [speedMenuOpen, subtitleMenuOpen, reactionMenuOpen]);
 
   // Reset local file & timers on video switch
   useEffect(() => {
     setLocalObjectUrl("");
     setLocalFileName("");
+    setLocalFileRefObj(null);
+    setMyLocalMeta(null);
     setMediaError("");
     setCurrentTime(0);
+    mediaTimeRef.current = 0;
     setDuration(0);
     setBufferedPct(0);
-  }, [roomState.videoId]);
+    wasNudgingRef.current = false;
+  }, [roomState.videoId, mediaTimeRef]);
 
   useEffect(() => {
     return () => {
@@ -137,60 +259,49 @@ export function SyncedPlayer({
     };
   }, [localObjectUrl]);
 
-  // Attach MP4/WebM or HLS source to <video>
+  // Rebuild WebVTT Blob URL whenever subtitle file or timing offset changes
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    if (hlsRef.current) {
-      hlsRef.current.destroy();
-      hlsRef.current = null;
-    }
-
-    if (!effectiveSrc) {
-      video.removeAttribute("src");
-      video.load();
+    if (!subtitleRawText) {
+      setSubtitleVttUrl("");
       return;
     }
+    const vtt = convertSubtitlesToVtt(subtitleRawText, subtitleOffsetSec);
+    const blob = new Blob([vtt], { type: "text/vtt" });
+    const url = URL.createObjectURL(blob);
+    setSubtitleVttUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [subtitleRawText, subtitleOffsetSec]);
 
-    setMediaError("");
-    const isHls = /\.m3u8(\?|$)/i.test(effectiveSrc);
-
-    if (isHls && Hls.isSupported()) {
-      const hls = new Hls({ lowLatencyMode: true, maxBufferLength: 20 });
-      hls.loadSource(effectiveSrc);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.ERROR, (_ev, data) => {
-        if (data.fatal) {
-          setMediaError("Stream source failed to load. Check the video link or codec.");
-        }
-      });
-      hlsRef.current = hls;
-    } else {
-      video.src = effectiveSrc;
-      video.load();
-    }
-
-    return () => {
-      if (hlsRef.current) {
-        hlsRef.current.destroy();
-        hlsRef.current = null;
-      }
-    };
-  }, [effectiveSrc]);
-
-  // Apply local volume & mute independently per viewer
+  // Sync <track> visibility mode cleanly with subtitleEnabled
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
-    video.volume = muted ? 0 : volume;
-    video.muted = muted;
+    if (!video || video.textTracks.length === 0) return;
+    for (let i = 0; i < video.textTracks.length; i++) {
+      video.textTracks[i].mode = subtitleEnabled && subtitleVttUrl ? "showing" : "hidden";
+    }
+  }, [subtitleEnabled, subtitleVttUrl]);
+
+  // Apply & persist personal volume + mute independently per viewer
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video) {
+      video.volume = muted ? 0 : volume;
+      video.muted = muted;
+    }
+    try {
+      localStorage.setItem(VOLUME_STORAGE_KEY, String(Number(volume.toFixed(3))));
+      localStorage.setItem(MUTED_STORAGE_KEY, muted ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
   }, [volume, muted]);
 
   // Fullscreen & mobile horizontal landscape listener
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const fs = Boolean(document.fullscreenElement);
+      setIsFullscreen(fs);
+      if (!fs) setFullscreenChatOpen(false);
     };
     const checkLandscape = () => {
       setIsMobileLandscape(window.innerWidth > window.innerHeight && window.innerHeight <= 540);
@@ -206,7 +317,6 @@ export function SyncedPlayer({
     };
   }, []);
 
-  // Auto-hide controls after 2.8s of inactivity in fullscreen or horizontal mobile mode while playing
   const revealControls = useCallback(() => {
     setControlsVisible(true);
     if (hideControlsTimerRef.current) {
@@ -218,16 +328,36 @@ export function SyncedPlayer({
       roomStateRef.current.isPlaying &&
       !roomStateRef.current.pausedForBuffer &&
       !isScrubbing &&
-      !speedMenuOpen
+      !speedMenuOpen &&
+      !subtitleMenuOpen &&
+      !reactionMenuOpen &&
+      !fullscreenChatOpen
     ) {
       hideControlsTimerRef.current = window.setTimeout(() => {
         setControlsVisible(false);
       }, 2800);
     }
-  }, [isFullscreen, isMobileLandscape, isScrubbing, speedMenuOpen]);
+  }, [
+    isFullscreen,
+    isMobileLandscape,
+    isScrubbing,
+    speedMenuOpen,
+    subtitleMenuOpen,
+    reactionMenuOpen,
+    fullscreenChatOpen,
+  ]);
 
   useEffect(() => {
-    if (!isImmersive || !roomState.isPlaying || roomState.pausedForBuffer || isScrubbing || speedMenuOpen) {
+    if (
+      !isImmersive ||
+      !roomState.isPlaying ||
+      roomState.pausedForBuffer ||
+      isScrubbing ||
+      speedMenuOpen ||
+      subtitleMenuOpen ||
+      reactionMenuOpen ||
+      fullscreenChatOpen
+    ) {
       setControlsVisible(true);
       if (hideControlsTimerRef.current) {
         window.clearTimeout(hideControlsTimerRef.current);
@@ -242,12 +372,22 @@ export function SyncedPlayer({
         hideControlsTimerRef.current = null;
       }
     };
-  }, [isImmersive, roomState.isPlaying, roomState.pausedForBuffer, isScrubbing, speedMenuOpen, revealControls]);
+  }, [
+    isImmersive,
+    roomState.isPlaying,
+    roomState.pausedForBuffer,
+    isScrubbing,
+    speedMenuOpen,
+    subtitleMenuOpen,
+    reactionMenuOpen,
+    fullscreenChatOpen,
+    revealControls,
+  ]);
 
-  const triggerCenterFlash = useCallback((kind: "play" | "pause") => {
+  const triggerCenterFlash = useCallback((kind: "play" | "pause" | "back" | "forward") => {
     setCenterFlash(kind);
     if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
-    flashTimerRef.current = window.setTimeout(() => setCenterFlash(null), 420);
+    flashTimerRef.current = window.setTimeout(() => setCenterFlash(null), 440);
   }, []);
 
   const attemptPlay = useCallback(async (video: HTMLVideoElement) => {
@@ -275,6 +415,7 @@ export function SyncedPlayer({
         try {
           video.currentTime = targetTime;
           setCurrentTime(targetTime);
+          mediaTimeRef.current = targetTime;
         } catch {
           // ignore if metadata not ready
         }
@@ -284,15 +425,13 @@ export function SyncedPlayer({
     video.playbackRate = roomState.playbackRate;
 
     if (shouldPlay) {
-      if (video.paused) {
-        void attemptPlay(video);
-      }
+      if (video.paused) void attemptPlay(video);
     } else if (!video.paused) {
       video.pause();
     }
-  }, [roomState, effectiveSrc, computeExpectedTime, attemptPlay]);
+  }, [roomState, effectiveSrc, computeExpectedTime, attemptPlay, mediaTimeRef]);
 
-  // Continuous 3-tier drift correction loop (every 250ms)
+  // Continuous proportional drift correction + host self-stall heartbeat (every 250ms)
   useEffect(() => {
     const timer = window.setInterval(() => {
       const video = videoRef.current;
@@ -309,42 +448,42 @@ export function SyncedPlayer({
       const expected = computeExpectedTime(state);
       const shouldPlay = state.isPlaying && !state.pausedForBuffer;
       const nowTime = video.currentTime;
+      mediaTimeRef.current = nowTime;
       if (!isScrubbing) setCurrentTime(nowTime);
-      onMediaTimeUpdate?.(nowTime);
 
-      const driftSec = expected - nowTime;
-      const absDrift = Math.abs(driftSec);
-      const computedDriftMs = Math.round(driftSec * 1000);
-      setDriftMs(computedDriftMs);
-
+      const now = Date.now();
       let nextStatus: SyncStatus = "synced";
+      let computedDriftMs = Math.round((expected - nowTime) * 1000);
 
-      if (isBuffering) {
-        nextStatus = "buffering";
-      } else if (!isHost) {
+      if (!isHost) {
         if (shouldPlay && video.paused && !needsInteraction) {
           void attemptPlay(video);
         } else if (!shouldPlay && !video.paused) {
           video.pause();
         }
 
-        if (absDrift > 0.5) {
+        const decision = evaluateDriftCorrection({
+          expectedSec: expected,
+          actualSec: nowTime,
+          shouldPlay,
+          playbackRate: state.playbackRate,
+          wasNudging: wasNudgingRef.current,
+          isBuffering,
+        });
+
+        computedDriftMs = decision.driftMs;
+        nextStatus = decision.syncStatus;
+        wasNudgingRef.current = decision.action === "nudge";
+
+        if (decision.action === "seek") {
           try {
             video.currentTime = expected;
           } catch {
             // ignore
           }
           video.playbackRate = state.playbackRate;
-          nextStatus = "seeking";
-        } else if (absDrift >= 0.08 && shouldPlay) {
-          const nudge = driftSec > 0 ? 1.06 : 0.94;
-          video.playbackRate = Number((state.playbackRate * nudge).toFixed(3));
-          nextStatus = "nudging";
-        } else {
-          if (video.playbackRate !== state.playbackRate) {
-            video.playbackRate = state.playbackRate;
-          }
-          nextStatus = "synced";
+        } else if (video.playbackRate !== decision.targetRate) {
+          video.playbackRate = decision.targetRate;
         }
       } else {
         if (state.pausedForBuffer && !video.paused) {
@@ -352,14 +491,31 @@ export function SyncedPlayer({
         } else if (shouldPlay && video.paused && !isScrubbing && !needsInteraction) {
           void attemptPlay(video);
         }
-        nextStatus = "synced";
+
+        // If host's own playback stalled or drifted >300ms from DO clock, silently re-anchor everyone
+        if (
+          shouldPlay &&
+          !isBuffering &&
+          !isScrubbing &&
+          Math.abs(expected - nowTime) > 0.3 &&
+          now - lastHeartbeatTsRef.current >= 2200
+        ) {
+          lastHeartbeatTsRef.current = now;
+          onHostHeartbeat(nowTime);
+        }
+
+        computedDriftMs = 0;
+        nextStatus = isBuffering ? "buffering" : "synced";
       }
 
+      setDriftMs(computedDriftMs);
       setSyncStatus(nextStatus);
 
-      const now = Date.now();
-      if (now - lastTelemetryRef.current >= 2500) {
-        lastTelemetryRef.current = now;
+      // Dirty-gated telemetry: immediate on state change, otherwise every 6s (saves WS/DO budget)
+      const prev = lastTelemetryRef.current;
+      const changed = prev.status !== nextStatus || prev.buffering !== isBuffering;
+      if (changed || now - prev.ts >= 6000) {
+        lastTelemetryRef.current = { ts: now, status: nextStatus, buffering: isBuffering };
         onTelemetry({
           rttMs,
           driftMs: isHost ? 0 : computedDriftMs,
@@ -379,15 +535,18 @@ export function SyncedPlayer({
     isScrubbing,
     needsInteraction,
     rttMs,
+    mediaTimeRef,
     computeExpectedTime,
     attemptPlay,
+    onHostHeartbeat,
     onTelemetry,
-    onMediaTimeUpdate,
   ]);
 
   const toggleFullscreen = useCallback(() => {
     const el = containerRef.current;
-    const video = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+    const video = videoRef.current as
+      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
+      | null;
     if (!el) return;
     if (!document.fullscreenElement) {
       if (el.requestFullscreen) {
@@ -402,17 +561,34 @@ export function SyncedPlayer({
     }
   }, []);
 
+  const togglePip = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video || !document.pictureInPictureEnabled) return;
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else {
+        await video.requestPictureInPicture();
+      }
+    } catch {
+      // browser blocked PiP
+    }
+  }, []);
+
+  // Optimistic Host Play/Pause — responds instantly without waiting for server RTT
   const handleHostPlayToggle = useCallback(() => {
     const video = videoRef.current;
     if (!video || !isHost) return;
     if (roomStateRef.current.isPlaying && !roomStateRef.current.pausedForBuffer) {
+      video.pause();
       onHostPause(video.currentTime);
       triggerCenterFlash("pause");
     } else {
+      void attemptPlay(video);
       onHostPlay(video.currentTime);
       triggerCenterFlash("play");
     }
-  }, [isHost, onHostPause, onHostPlay, triggerCenterFlash]);
+  }, [isHost, attemptPlay, onHostPause, onHostPlay, triggerCenterFlash]);
 
   const handleJump = useCallback(
     (deltaSec: number) => {
@@ -424,16 +600,34 @@ export function SyncedPlayer({
       );
       video.currentTime = target;
       setCurrentTime(target);
+      mediaTimeRef.current = target;
       onHostSeek(target);
+      triggerCenterFlash(deltaSec < 0 ? "back" : "forward");
     },
-    [isHost, duration, onHostSeek]
+    [isHost, duration, mediaTimeRef, onHostSeek, triggerCenterFlash]
   );
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts (ignores interactive elements so Space never double-fires on buttons)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+
+      if (e.key === "?") {
+        e.preventDefault();
+        setShortcutsOpen((o) => !o);
+        return;
+      }
+      if (e.key === "Escape" && shortcutsOpen) {
+        setShortcutsOpen(false);
+        return;
+      }
+      if (e.code === "Space" && (tag === "BUTTON" || tag === "A" || target?.getAttribute("role") === "slider")) {
+        return;
+      }
 
       if (e.code === "KeyM") {
         e.preventDefault();
@@ -441,6 +635,19 @@ export function SyncedPlayer({
       } else if (e.code === "KeyF") {
         e.preventDefault();
         toggleFullscreen();
+      } else if (e.code === "KeyC" && subtitleVttUrl) {
+        e.preventDefault();
+        setSubtitleEnabled((s) => !s);
+      } else if (e.code === "KeyP" && pipSupported) {
+        e.preventDefault();
+        void togglePip();
+      } else if (e.code === "ArrowUp") {
+        e.preventDefault();
+        setMuted(false);
+        setVolume((v) => Math.min(1, Number((v + 0.1).toFixed(2))));
+      } else if (e.code === "ArrowDown") {
+        e.preventDefault();
+        setVolume((v) => Math.max(0, Number((v - 0.1).toFixed(2))));
       } else if (isHost && (e.code === "Space" || e.code === "KeyK")) {
         e.preventDefault();
         handleHostPlayToggle();
@@ -454,7 +661,16 @@ export function SyncedPlayer({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isHost, toggleFullscreen, handleHostPlayToggle, handleJump]);
+  }, [
+    isHost,
+    shortcutsOpen,
+    subtitleVttUrl,
+    pipSupported,
+    toggleFullscreen,
+    togglePip,
+    handleHostPlayToggle,
+    handleJump,
+  ]);
 
   const handleManualResync = () => {
     const video = videoRef.current;
@@ -463,6 +679,7 @@ export function SyncedPlayer({
     video.currentTime = expected;
     video.playbackRate = roomState.playbackRate;
     setCurrentTime(expected);
+    mediaTimeRef.current = expected;
     setNeedsInteraction(false);
     if (roomState.isPlaying && !roomState.pausedForBuffer) {
       void attemptPlay(video);
@@ -476,10 +693,27 @@ export function SyncedPlayer({
     const url = URL.createObjectURL(file);
     setLocalObjectUrl(url);
     setLocalFileName(file.name);
+    setLocalFileRefObj(file);
+    setMyLocalMeta(null);
     setNeedsInteraction(false);
   };
 
-  // Precision pointer-driven scrubber (pixel-accurate across all browsers)
+  const handleSubtitlePick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setSubtitleRawText(text);
+      setSubtitleName(file.name);
+      setSubtitleOffsetSec(0);
+      setSubtitleEnabled(true);
+    } catch {
+      // ignore read failure
+    }
+    e.target.value = "";
+  };
+
+  // Precision pointer-driven scrubber
   const calcTimeFromClientX = (clientX: number): { pct: number; time: number } => {
     const rect = scrubTrackRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || duration <= 0) return { pct: 0, time: 0 };
@@ -502,9 +736,7 @@ export function SyncedPlayer({
       setHoverPct(pct);
       setHoverTime(time);
     }
-    if (isScrubbing && isHost) {
-      setScrubValue(time);
-    }
+    if (isScrubbing && isHost) setScrubValue(time);
   };
 
   const handleScrubPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -512,17 +744,52 @@ export function SyncedPlayer({
     const { time } = calcTimeFromClientX(e.clientX);
     setIsScrubbing(false);
     setCurrentTime(time);
+    mediaTimeRef.current = time;
     if (videoRef.current) videoRef.current.currentTime = time;
     onHostSeek(time);
   };
 
-  // Precision pointer-driven local volume track
+  const handleScrubKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!isHost || !effectiveSrc || duration <= 0) return;
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      handleJump(5);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      handleJump(-5);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      if (videoRef.current) videoRef.current.currentTime = 0;
+      setCurrentTime(0);
+      mediaTimeRef.current = 0;
+      onHostSeek(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      const target = Math.max(0, duration - 1);
+      if (videoRef.current) videoRef.current.currentTime = target;
+      setCurrentTime(target);
+      mediaTimeRef.current = target;
+      onHostSeek(target);
+    }
+  };
+
   const updateVolumeFromClientX = (clientX: number) => {
     const rect = volumeTrackRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return;
     const next = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
     setVolume(next);
     if (next > 0 && muted) setMuted(false);
+  };
+
+  const handleVolumeKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setMuted(false);
+      setVolume((v) => Math.min(1, Number((v + 0.05).toFixed(2))));
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+      e.preventDefault();
+      setVolume((v) => Math.max(0, Number((v - 0.05).toFixed(2))));
+    }
   };
 
   const updateBufferedProgress = (video: HTMLVideoElement) => {
@@ -537,10 +804,37 @@ export function SyncedPlayer({
     }
   };
 
-  const displayedTime = isScrubbing ? scrubValue : currentTime;
-  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (displayedTime / duration) * 100)) : 0;
-  const effectiveVolumePct = (muted ? 0 : volume) * 100;
+  const handleStageTap = (clientX: number, rect: DOMRect) => {
+    const now = Date.now();
+    const rel = (clientX - rect.left) / Math.max(1, rect.width);
+    const side = rel < 0.3 ? "left" : rel > 0.7 ? "right" : "center";
 
+    // Host double-tap left/right edge for ±10s skip on touchscreens
+    if (
+      isHost &&
+      effectiveSrc &&
+      side !== "center" &&
+      lastTapRef.current.side === side &&
+      now - lastTapRef.current.ts < 320
+    ) {
+      lastTapRef.current = { ts: 0, side: "center" };
+      handleJump(side === "left" ? -10 : 10);
+      return;
+    }
+    lastTapRef.current = { ts: now, side };
+
+    if (isImmersive && !controlsVisible) {
+      revealControls();
+      return;
+    }
+    if (isImmersive) revealControls();
+    if (isHost && effectiveSrc) handleHostPlayToggle();
+  };
+
+  const displayedTime = isScrubbing ? scrubValue : currentTime;
+  const progressPct =
+    duration > 0 ? Math.min(100, Math.max(0, (displayedTime / duration) * 100)) : 0;
+  const effectiveVolumePct = (muted ? 0 : volume) * 100;
   const showControls = !isImmersive || controlsVisible || needsInteraction || Boolean(mediaError);
 
   return (
@@ -556,6 +850,15 @@ export function SyncedPlayer({
         isImmersive && !showControls ? "cursor-none" : ""
       }`}
     >
+      {/* Hidden subtitle file picker */}
+      <input
+        ref={subtitleInputRef}
+        type="file"
+        accept=".srt,.vtt,text/vtt"
+        className="hidden"
+        onChange={(e) => void handleSubtitlePick(e)}
+      />
+
       {/* Main Video Stage */}
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black">
         <video
@@ -563,45 +866,59 @@ export function SyncedPlayer({
           poster={roomState.posterUrl || undefined}
           playsInline
           preload="auto"
-          onClick={() => {
-            if (isImmersive && !controlsVisible) {
-              revealControls();
-              return;
-            }
-            if (isImmersive) revealControls();
-            if (isHost && effectiveSrc) handleHostPlayToggle();
-          }}
+          onClick={(e) => handleStageTap(e.clientX, e.currentTarget.getBoundingClientRect())}
           onLoadedMetadata={(e) => {
             const v = e.currentTarget;
-            if (Number.isFinite(v.duration)) setDuration(v.duration);
+            if (Number.isFinite(v.duration)) {
+              setDuration(v.duration);
+              if (isLocalSyncMode && localFileRefObj) {
+                void computeLocalFileFingerprint(localFileRefObj, v.duration).then((fp) => {
+                  setMyLocalMeta(fp);
+                  if (isHost) onHostShareFileMeta(fp);
+                });
+              }
+            }
             updateBufferedProgress(v);
             const expected = computeExpectedTime(roomStateRef.current);
             if (expected > 0.2) {
               v.currentTime = expected;
               setCurrentTime(expected);
+              mediaTimeRef.current = expected;
             }
             if (roomStateRef.current.isPlaying && !roomStateRef.current.pausedForBuffer) {
               void attemptPlay(v);
             }
           }}
           onTimeUpdate={(e) => {
-            if (!isScrubbing) {
-              const t = e.currentTarget.currentTime;
-              setCurrentTime(t);
-              onMediaTimeUpdate?.(t);
-            }
+            const t = e.currentTarget.currentTime;
+            mediaTimeRef.current = t;
+            if (!isScrubbing) setCurrentTime(t);
           }}
           onProgress={(e) => updateBufferedProgress(e.currentTarget)}
           onWaiting={() => {
             setIsBuffering(true);
+            lastTelemetryRef.current = { ts: Date.now(), status: "buffering", buffering: true };
             onTelemetry({ rttMs, driftMs, syncStatus: "buffering", buffering: true });
           }}
           onPlaying={() => {
             setIsBuffering(false);
             setNeedsInteraction(false);
+            lastTelemetryRef.current = { ts: Date.now(), status: "synced", buffering: false };
             onTelemetry({ rttMs, driftMs, syncStatus: "synced", buffering: false });
           }}
-          onCanPlay={() => setIsBuffering(false)}
+          onCanPlay={() => {
+            // Immediately signal ready so strict-mode pause never hangs waiting for periodic telemetry
+            if (isBuffering) {
+              setIsBuffering(false);
+              lastTelemetryRef.current = { ts: Date.now(), status: "synced", buffering: false };
+              onTelemetry({ rttMs, driftMs, syncStatus: "synced", buffering: false });
+            }
+          }}
+          onEnded={() => {
+            if (isHost && roomStateRef.current.queue.length > 0) {
+              onHostQueueNext();
+            }
+          }}
           onError={() => {
             if (effectiveSrc) {
               setMediaError(
@@ -610,107 +927,44 @@ export function SyncedPlayer({
             }
           }}
           className={`h-full w-full object-contain ${isHost ? "cursor-pointer" : "cursor-default"}`}
-        />
-
-        {/* Subtle tactile click feedback icon */}
-        {centerFlash && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full border border-white/15 bg-[#090a0d]/80 text-[var(--text-primary)] backdrop-blur-sm">
-              {centerFlash === "play" ? (
-                <Play className="h-6 w-6 fill-current translate-x-0.5" />
-              ) : (
-                <Pause className="h-6 w-6 fill-current" />
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Host Action Toast */}
-        {lastActionNotice && (
-          <div className="pointer-events-none absolute top-4 left-4 rounded-md border border-[var(--border-strong)] bg-[#090a0d]/85 px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] backdrop-blur-sm">
-            {lastActionNotice}
-          </div>
-        )}
-
-        {/* Strict Mode Auto-Pause Banner */}
-        {roomState.pausedForBuffer && (
-          <div className="pointer-events-none absolute top-4 right-4 flex items-center gap-2 rounded-md border border-[var(--sync-warn)]/40 bg-[#090a0d]/90 px-3 py-1.5 text-xs font-medium text-amber-200 backdrop-blur-sm">
-            <span className="h-2 w-2 rounded-full bg-[var(--sync-warn)] animate-pulse" />
-            <span>Waiting for {roomState.bufferingUser || "a viewer"} to finish buffering…</span>
-          </div>
-        )}
-
-        {/* Synced Local File Picker Overlay */}
-        {isLocalSyncMode && !localObjectUrl && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#090a0d]/92 px-6 text-center">
-            <input
-              ref={localFileInputRef}
-              type="file"
-              accept="video/*"
-              className="hidden"
-              onChange={handleLocalFilePick}
+        >
+          {subtitleVttUrl && (
+            <track
+              key={subtitleVttUrl}
+              kind="subtitles"
+              label={subtitleName || "Subtitles"}
+              src={subtitleVttUrl}
+              default={subtitleEnabled}
             />
-            <FolderOpen className="mb-3 h-9 w-9 text-[var(--accent-amber)]" strokeWidth={1.6} />
-            <h3 className="text-base font-bold text-[var(--text-primary)]">
-              Select your local copy of &ldquo;{roomState.videoTitle}&rdquo;
-            </h3>
-            <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text-secondary)]">
-              Pick the matching video file on your computer—it stays local on your device while
-              staying frame-synced with the room host.
-            </p>
-            <button
-              type="button"
-              onClick={() => localFileInputRef.current?.click()}
-              className="mt-5 inline-flex h-10 items-center gap-2 rounded-md bg-[var(--accent-amber)] px-5 text-sm font-bold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-amber-hover)] cursor-pointer"
-            >
-              <FolderOpen className="h-4 w-4" />
-              <span>Choose Local Video File</span>
-            </button>
-          </div>
-        )}
+          )}
+        </video>
 
-        {/* Browser Autoplay Gate Overlay */}
-        {needsInteraction && effectiveSrc && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#090a0d]/85 px-6 text-center backdrop-blur-xs">
-            <p className="text-sm font-semibold text-[var(--text-primary)]">
-              Screening is live at{" "}
-              <span className="font-mono-tabular text-[var(--accent-amber)]">
-                {formatTimecode(computeExpectedTime(roomState))}
-              </span>
-            </p>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Click once to unlock audio and lock onto the host&apos;s exact timestamp.
-            </p>
-            <button
-              type="button"
-              onClick={handleManualResync}
-              className="mt-4 inline-flex h-10 items-center gap-2 rounded-md bg-[var(--accent-amber)] px-5 text-sm font-bold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-amber-hover)] cursor-pointer"
-            >
-              <Play className="h-4 w-4 fill-current" />
-              <span>Join Screening &amp; Sync Audio</span>
-            </button>
-          </div>
-        )}
-
-        {/* Media Decode Error Overlay */}
-        {mediaError && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#090a0d]/92 px-6 text-center">
-            <ShieldAlert className="mb-2.5 h-8 w-8 text-[var(--sync-error)]" />
-            <p className="max-w-md text-sm font-semibold text-[var(--text-primary)]">{mediaError}</p>
-            {isLocalSyncMode && (
-              <button
-                type="button"
-                onClick={() => localFileInputRef.current?.click()}
-                className="mt-3 rounded-md border border-[var(--border-strong)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-              >
-                Pick a different file
-              </button>
-            )}
-          </div>
-        )}
+        <PlayerOverlays
+          roomState={roomState}
+          effectiveSrc={effectiveSrc}
+          isHost={isHost}
+          isLocalSyncMode={isLocalSyncMode}
+          localObjectUrl={localObjectUrl}
+          localFileInputRef={localFileInputRef}
+          localFileMatch={localFileMatch}
+          centerFlash={centerFlash}
+          lastActionNotice={lastActionNotice}
+          needsInteraction={needsInteraction}
+          mediaError={mediaError}
+          reactions={reactions}
+          shortcutsOpen={shortcutsOpen}
+          fullscreenChatOpen={fullscreenChatOpen}
+          isFullscreen={isFullscreen}
+          fullscreenChatSlot={fullscreenChatSlot}
+          computeExpectedTime={computeExpectedTime}
+          onLocalFilePick={handleLocalFilePick}
+          onManualResync={handleManualResync}
+          onCloseShortcuts={() => setShortcutsOpen(false)}
+          onCloseFullscreenChat={() => setFullscreenChatOpen(false)}
+        />
       </div>
 
-      {/* Role-Honest Cinema Control Deck (auto-hides smoothly in fullscreen & mobile landscape) */}
+      {/* Role-Honest Cinema Control Deck */}
       <div
         onMouseEnter={() => {
           if (isImmersive) {
@@ -722,12 +976,12 @@ export function SyncedPlayer({
           if (isImmersive) revealControls();
         }}
         data-theme={isImmersive ? "dark" : undefined}
-        className={`transition-all duration-200 ease-out px-3 py-2.5 sm:px-4 sm:py-3 ${
+        className={`px-3 py-2.5 transition-all duration-200 ease-out sm:px-4 sm:py-3 ${
           isImmersive
             ? `absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-[#090a0d]/95 via-[#090a0d]/82 to-transparent pt-8 text-[#f3f4f6] ${
                 showControls
-                  ? "translate-y-0 opacity-100 pointer-events-auto"
-                  : "translate-y-3 opacity-0 pointer-events-none"
+                  ? "pointer-events-auto translate-y-0 opacity-100"
+                  : "pointer-events-none translate-y-3 opacity-0"
               }`
             : "shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-bar)] text-[var(--text-primary)]"
         }`}
@@ -755,11 +1009,11 @@ export function SyncedPlayer({
             onPointerMove={handleScrubPointerMove}
             onPointerUp={handleScrubPointerUp}
             onPointerLeave={() => setHoverTime(null)}
+            onKeyDown={handleScrubKeyDown}
             className={`group relative flex h-5 flex-1 items-center touch-none ${
               isHost && effectiveSrc ? "cursor-pointer" : "cursor-default"
             }`}
           >
-            {/* Hover Timecode Pill */}
             {isHost && hoverTime !== null && (
               <div
                 style={{ left: `${Math.min(96, Math.max(4, hoverPct))}%` }}
@@ -769,27 +1023,23 @@ export function SyncedPlayer({
               </div>
             )}
 
-            {/* Base Rail */}
             <div
               className={`relative h-1 w-full overflow-hidden rounded-full transition-all group-hover:h-1.5 ${
                 isImmersive ? "bg-white/20" : "bg-[var(--track-rail)]"
               }`}
             >
-              {/* Buffered Range */}
               <div
                 className={`absolute inset-y-0 left-0 ${
                   isImmersive ? "bg-white/30" : "bg-[var(--track-buffered)]"
                 }`}
                 style={{ width: `${bufferedPct}%` }}
               />
-              {/* Played Fill */}
               <div
                 className="absolute inset-y-0 left-0 bg-[var(--accent-amber)]"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
 
-            {/* Precision Centered Thumb */}
             <div
               style={{ left: `${progressPct}%` }}
               className={`pointer-events-none absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-[var(--accent-amber)] transition-transform ${
@@ -856,7 +1106,20 @@ export function SyncedPlayer({
                   <RotateCw className="h-3.5 w-3.5" />
                 </button>
 
-                {/* Custom Upward-Opening Speed Menu (pixel-aligned across all OS/browsers) */}
+                {roomState.queue.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onHostQueueNext}
+                    title={`Play next in queue: ${roomState.queue[0].videoTitle}`}
+                    aria-label="Play next video in queue"
+                    className="inline-flex h-8 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--accent-amber)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <SkipForward className="h-3.5 w-3.5" />
+                    <span className="hidden md:inline">Next</span>
+                  </button>
+                )}
+
+                {/* Upward Speed Menu */}
                 <div ref={speedMenuRef} className="relative">
                   <button
                     type="button"
@@ -916,7 +1179,7 @@ export function SyncedPlayer({
                       ? "Wait for All: pauses the room if any friend buffers"
                       : "Auto Catch-Up: keeps playing and smoothly catches up lagging viewers"
                   }
-                  className="hidden sm:inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium leading-none text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+                  className="hidden h-8 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium leading-none text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer sm:inline-flex"
                 >
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
@@ -935,7 +1198,8 @@ export function SyncedPlayer({
                 <div className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs leading-none text-[var(--text-secondary)]">
                   <Lock className="h-3 w-3 text-[var(--accent-amber)]" />
                   <span>
-                    Synced to <strong className="text-[var(--text-primary)]">{roomState.hostName}</strong>
+                    Synced to{" "}
+                    <strong className="text-[var(--text-primary)]">{roomState.hostName}</strong>
                   </span>
                   <span className="font-mono-tabular text-[var(--text-muted)]">
                     · {roomState.playbackRate}x
@@ -954,22 +1218,147 @@ export function SyncedPlayer({
             )}
           </div>
 
-          {/* Right: Sync Status + Local Audio + Fullscreen */}
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          {/* Right: Reactions, Subtitles, Local Audio, Sync Chip, PiP, Fullscreen */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
             {isLocalSyncMode && localFileName && (
               <button
                 type="button"
                 onClick={() => localFileInputRef.current?.click()}
-                className="hidden md:inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                className="hidden h-8 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] px-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer md:inline-flex"
                 title={localFileName}
               >
                 <FolderOpen className="h-3.5 w-3.5" />
-                <span className="max-w-[110px] truncate">{localFileName}</span>
+                <span className="max-w-[100px] truncate">{localFileName}</span>
               </button>
             )}
 
-            {/* Personal Volume (Custom Pixel-Aligned Track) */}
-            <div className="flex items-center gap-2" title="Your personal volume (does not affect friends)">
+            {/* Quick Emoji Reactions Popover */}
+            <div ref={reactionMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setReactionMenuOpen((o) => !o)}
+                aria-label="Send emoji reaction"
+                aria-expanded={reactionMenuOpen}
+                title="Send floating reaction"
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <Smile className="h-3.5 w-3.5" />
+              </button>
+              {reactionMenuOpen && (
+                <div className="absolute right-0 bottom-full z-40 mb-2 flex items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 shadow-xl">
+                  {ALLOWED_REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => {
+                        onSendReaction(emoji);
+                        setReactionMenuOpen(false);
+                      }}
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-base transition-transform hover:scale-125 hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Subtitles (.srt / .vtt) Popover */}
+            <div ref={subtitleMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setSubtitleMenuOpen((o) => !o)}
+                aria-label="Subtitles and captions"
+                aria-expanded={subtitleMenuOpen}
+                title={subtitleName ? `Subtitles: ${subtitleName} (C)` : "Load .srt or .vtt subtitles"}
+                className={`flex h-8 w-8 items-center justify-center rounded-md border transition-colors cursor-pointer ${
+                  subtitleVttUrl && subtitleEnabled
+                    ? "border-[var(--accent-amber)] bg-[var(--accent-soft)] text-[var(--accent-amber)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Captions className="h-3.5 w-3.5" />
+              </button>
+
+              {subtitleMenuOpen && (
+                <div className="absolute right-0 bottom-full z-40 mb-2 w-56 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 text-xs shadow-xl">
+                  <p className="font-semibold text-[var(--text-primary)]">Subtitles (.srt / .vtt)</p>
+                  {subtitleName ? (
+                    <div className="mt-2 space-y-2.5">
+                      <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                        {subtitleName}
+                      </p>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[var(--text-secondary)]">Display</span>
+                        <button
+                          type="button"
+                          onClick={() => setSubtitleEnabled((s) => !s)}
+                          className="rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 font-semibold text-[var(--text-primary)] cursor-pointer"
+                        >
+                          {subtitleEnabled ? "On" : "Off"}
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[var(--text-secondary)]">Sync offset</span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setSubtitleOffsetSec((o) => Number((o - 0.5).toFixed(1)))}
+                            className="font-mono-tabular rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-primary)] cursor-pointer"
+                          >
+                            -0.5s
+                          </button>
+                          <span className="font-mono-tabular min-w-[38px] text-center text-[11px]">
+                            {subtitleOffsetSec > 0 ? `+${subtitleOffsetSec}s` : `${subtitleOffsetSec}s`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSubtitleOffsetSec((o) => Number((o + 0.5).toFixed(1)))}
+                            className="font-mono-tabular rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[11px] text-[var(--text-primary)] cursor-pointer"
+                          >
+                            +0.5s
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => subtitleInputRef.current?.click()}
+                          className="flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] py-1 text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--accent-amber)] cursor-pointer"
+                        >
+                          Replace
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubtitleRawText("");
+                            setSubtitleName("");
+                            setSubtitleMenuOpen(false);
+                          }}
+                          className="rounded border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--sync-error-text)] cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        subtitleInputRef.current?.click();
+                        setSubtitleMenuOpen(false);
+                      }}
+                      className="mt-2.5 w-full rounded-md bg-[var(--accent-amber)] px-3 py-1.5 text-xs font-bold text-[var(--accent-ink)] hover:bg-[var(--accent-amber-hover)] cursor-pointer"
+                    >
+                      Load Subtitle File
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Personal Volume */}
+            <div className="flex items-center gap-1.5" title="Your personal volume (does not affect friends)">
               <button
                 type="button"
                 onClick={() => setMuted((m) => !m)}
@@ -997,7 +1386,8 @@ export function SyncedPlayer({
                 onPointerMove={(e) => {
                   if (e.buttons === 1) updateVolumeFromClientX(e.clientX);
                 }}
-                className="group relative flex h-5 w-16 items-center cursor-pointer touch-none sm:w-20"
+                onKeyDown={handleVolumeKeyDown}
+                className="group relative flex h-5 w-14 cursor-pointer items-center touch-none sm:w-20"
               >
                 <div className="relative h-1 w-full overflow-hidden rounded-full bg-[var(--track-rail)]">
                   <div
@@ -1015,7 +1405,7 @@ export function SyncedPlayer({
             {/* Drift Telemetry Chip (Viewers) */}
             {!isHost && (
               <span
-                className={`font-mono-tabular hidden sm:inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs leading-none ${
+                className={`font-mono-tabular hidden h-8 items-center gap-1.5 rounded-md px-2 text-xs leading-none sm:inline-flex ${
                   syncStatus === "synced"
                     ? "bg-[var(--sync-green)]/12 text-[var(--sync-green-text)]"
                     : syncStatus === "nudging"
@@ -1044,6 +1434,53 @@ export function SyncedPlayer({
               </span>
             )}
 
+            {/* Fullscreen Translucent Chat Toggle (visible only in fullscreen) */}
+            {isFullscreen && fullscreenChatSlot && (
+              <button
+                type="button"
+                onClick={() => setFullscreenChatOpen((o) => !o)}
+                aria-label={fullscreenChatOpen ? "Hide fullscreen chat" : "Show fullscreen chat"}
+                title="Room chat overlay"
+                className={`relative flex h-8 w-8 items-center justify-center rounded-md border transition-colors cursor-pointer ${
+                  fullscreenChatOpen
+                    ? "border-[var(--accent-amber)] bg-[var(--accent-soft)] text-[var(--accent-amber)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                {!fullscreenChatOpen && unreadChatCount > 0 && (
+                  <span className="font-mono-tabular absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent-amber)] px-1 text-[9px] font-bold text-[var(--accent-ink)]">
+                    {unreadChatCount > 9 ? "9+" : unreadChatCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {/* Picture-in-Picture */}
+            {pipSupported && (
+              <button
+                type="button"
+                onClick={() => void togglePip()}
+                aria-label="Picture in Picture"
+                title="Picture-in-Picture (P)"
+                className="hidden h-8 w-8 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer md:flex"
+              >
+                <PictureInPicture2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+
+            {/* Keyboard Shortcuts Button */}
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              className="hidden h-8 w-8 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer lg:flex"
+            >
+              <Keyboard className="h-3.5 w-3.5" />
+            </button>
+
+            {/* Fullscreen */}
             <button
               type="button"
               onClick={toggleFullscreen}
@@ -1051,7 +1488,11 @@ export function SyncedPlayer({
               title="Fullscreen (F)"
               className="flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              {isFullscreen ? <Minimize className="h-3.5 w-3.5" /> : <Maximize className="h-3.5 w-3.5" />}
+              {isFullscreen ? (
+                <Minimize className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize className="h-3.5 w-3.5" />
+              )}
             </button>
           </div>
         </div>
