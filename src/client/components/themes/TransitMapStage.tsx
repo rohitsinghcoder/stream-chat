@@ -151,23 +151,30 @@ export function TransitMapStage({
   };
 
   return (
-    <section className="relative z-10 py-2 sm:py-5">
-      <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-12 lg:gap-8">
+    <section className="relative z-10 py-1 sm:py-5">
+      {/* Compact mobile headline right above the live animated subway tracks */}
+      <div className="mb-2 lg:hidden">
+        <h1 className="font-display-world text-2xl font-extrabold leading-[1.02] tracking-[-0.04em] text-[#0b0b0d] sm:text-4xl">
+          Follow a night of cinema.
+        </h1>
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12 lg:gap-8">
         {/* Left Swiss Grotesque Column + Stark Black Departure Board */}
-        <div className="flex flex-col gap-5 lg:col-span-5">
+        <div className="flex flex-col gap-4 sm:gap-5 lg:col-span-5">
           <div>
-            <h1 className="font-display-world text-4xl font-extrabold leading-[0.98] tracking-[-0.04em] text-[#0b0b0d] sm:text-5xl lg:text-[56px]">
+            <h1 className="font-display-world hidden text-4xl font-extrabold leading-[0.98] tracking-[-0.04em] text-[#0b0b0d] lg:block lg:text-[56px]">
               Follow a night
               <br />
               of cinema.
             </h1>
 
-            <p className="mt-4 max-w-[38ch] text-sm leading-relaxed text-[#45454d] sm:text-[15px]">
+            <p className="max-w-[38ch] text-xs leading-relaxed text-[#45454d] sm:text-[15px] lg:mt-4">
               Stream Chat links your screen to your friends. Every title is a stop, every room is a
               line, and the host carries everyone frame by frame.
             </p>
 
-            <div className="mt-5 flex flex-wrap items-center gap-3.5">
+            <div className="mt-3.5 flex flex-wrap items-center gap-3 sm:mt-5 sm:gap-3.5">
               <button
                 type="button"
                 data-primary-cta="true"
@@ -192,7 +199,7 @@ export function TransitMapStage({
           </div>
 
           {/* Iconic Stark Black "You are at" Station Card */}
-          <div className="overflow-hidden rounded-xl bg-[#0b0b0d] p-5 text-white shadow-[0_18px_40px_-16px_rgba(0,0,0,0.35)]">
+          <div className="overflow-hidden rounded-xl bg-[#0b0b0d] p-4 text-white shadow-[0_18px_40px_-16px_rgba(0,0,0,0.35)] sm:p-5">
             <div className="mb-3 h-[2px] w-full bg-white/90" />
 
             <p className="text-[11px] font-medium text-white/60">You are at</p>
@@ -264,10 +271,36 @@ export function TransitMapStage({
               </div>
             )}
           </div>
+          {/* Compact 5-step Swiss rail shown cleanly below "You are at" on narrow phones */}
+          <div className="grid grid-cols-2 gap-3 pt-1 sm:hidden">
+            {[
+              { lineId: "premiere" as LineId, label: "Select", color: "#f26b21", desc: "Pick a station or upload." },
+              { lineId: "cinema" as LineId, label: "Invite", color: "#1d68d8", desc: "Share code or 1-tap link." },
+              { lineId: "express" as LineId, label: "Express", color: "#e03131", desc: "No signup—jump right in." },
+              { lineId: "showcase" as LineId, label: "Lockstep", color: "#d61f84", desc: "Host drives play & scrub." },
+              { lineId: "vault" as LineId, label: "Chat live", color: "#1c8c4c", desc: "Timestamped room chat." },
+            ].map((step) => {
+              const dimmed = focusedLine !== null && focusedLine !== step.lineId;
+              return (
+                <button
+                  key={`m-${step.label}`}
+                  type="button"
+                  onClick={() => handleToggleLine(step.lineId)}
+                  className={`space-y-1 text-left transition-opacity cursor-pointer ${
+                    dimmed ? "opacity-35" : "opacity-100"
+                  }`}
+                >
+                  <p className="text-xs font-extrabold text-[#0b0b0d]">{step.label}</p>
+                  <div className="h-[3px] w-full rounded-full" style={{ backgroundColor: step.color }} />
+                  <p className="text-[11px] leading-snug text-[#52525e]">{step.desc}</p>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Right Interactive Animated Swiss Metro Map */}
-        <div className="flex h-full flex-col justify-between gap-4 lg:col-span-7">
+        {/* Interactive Animated Swiss Metro Map — First above the fold on mobile, Right on desktop */}
+        <div className="order-first flex h-full flex-col justify-between gap-3 sm:gap-4 lg:order-last lg:col-span-7">
           <div className="relative overflow-hidden bg-white">
             <svg
               key={replayTick}
@@ -456,7 +489,7 @@ export function TransitMapStage({
             </div>
 
             {/* Swiss "How a screening travels" 5-column colored hairline strip matching all 5 lines */}
-            <div className="grid grid-cols-2 gap-3.5 pt-1 sm:grid-cols-5">
+            <div className="hidden grid-cols-2 gap-3.5 pt-1 sm:grid sm:grid-cols-5">
               {[
                 {
                   lineId: "premiere" as LineId,

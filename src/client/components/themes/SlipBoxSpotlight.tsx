@@ -86,7 +86,7 @@ export function SlipBoxSpotlight({
       </div>
 
       {/* Desk Composition: Main Ruled Card + Flying Angled Stack */}
-      <div className="relative grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-0">
+      <div className="relative grid grid-cols-1 items-start gap-0 lg:grid-cols-12">
         {/* Back Folder Sheet Edge peeking cleanly behind top-right of main card */}
         <div
           aria-hidden="true"
@@ -96,19 +96,19 @@ export function SlipBoxSpotlight({
         {/* Main Ruled Cream Index Card */}
         <div
           key={`${selectedVideo.id}-${dealTick}`}
-          className="slipbox-ruled-card slipbox-main-enter relative z-10 flex flex-col justify-between px-5 pb-11 pt-5 sm:px-9 sm:pb-12 sm:pt-7 lg:col-span-8 lg:-rotate-[0.65deg] lg:pr-14"
+          className="slipbox-ruled-card slipbox-main-enter relative z-10 flex flex-col justify-between px-4 pb-8 pt-3.5 sm:px-9 sm:pb-12 sm:pt-7 lg:col-span-8 lg:-rotate-[0.65deg] lg:pr-14"
         >
           {/* Above crimson rule: catalog number + format */}
-          <div className="flex items-center justify-between gap-3 border-b-[1.5px] border-[#c83c3c] pb-2 text-xs">
-            <div className="flex items-center gap-2.5">
+          <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-[#c83c3c] pb-1.5 text-[11px] sm:pb-2 sm:text-xs">
+            <div className="flex min-w-0 items-center gap-2">
               <span className="font-bold text-[#c13535]">
                 {selectedIndex + 1}
               </span>
-              <span className="font-bold text-[#171715]">
+              <span className="truncate font-bold text-[#171715]">
                 Stream Chat · {sourceBadgeLabel(selectedVideo)}
               </span>
             </div>
-            <span className="text-[11px] text-[#6b655a]">
+            <span className="shrink-0 text-[10px] text-[#6b655a] sm:text-[11px]">
               {selectedVideo.duration_sec > 0
                 ? formatTimecode(selectedVideo.duration_sec)
                 : selectedVideo.category}
@@ -118,14 +118,14 @@ export function SlipBoxSpotlight({
             </span>
           </div>
 
-          {/* Body: Typewriter Headline + Synopsis + Pinned Film Still */}
-          <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-[1fr_185px] sm:items-start">
+          {/* Body: Typewriter Headline + Synopsis + Compact Taped Film Still (side-by-side even on mobile!) */}
+          <div className="mt-3.5 grid grid-cols-[1fr_104px] items-start gap-3 sm:mt-5 sm:grid-cols-[1fr_185px] sm:gap-5">
             <div className="min-w-0">
-              <h1 className="font-display-world text-3xl font-bold leading-[1.08] tracking-[-0.03em] text-[#121210] sm:text-4xl lg:text-[44px]">
+              <h1 className="font-display-world text-xl font-bold leading-[1.1] tracking-[-0.03em] text-[#121210] sm:text-4xl lg:text-[44px]">
                 {selectedVideo.title}
               </h1>
 
-              <p className="mt-4 max-w-[52ch] text-sm leading-[1.85] text-[#282520] sm:text-[15px]">
+              <p className="mt-2 line-clamp-2 max-w-[52ch] text-xs leading-[1.65] text-[#282520] sm:mt-4 sm:line-clamp-none sm:text-[15px] sm:leading-[1.85]">
                 {selectedVideo.description ||
                   "Host controls play, pause, and timeline scrub while friends watch frame-synced with live room chat."}
               </p>
@@ -133,10 +133,10 @@ export function SlipBoxSpotlight({
 
             {/* Film Still Taped onto the Index Card */}
             {selectedVideo.poster_url && (
-              <div className="relative mx-auto w-full max-w-[240px] rotate-[1.6deg] border border-[#1a1813]/20 bg-[#fffdf8] p-1.5 shadow-md sm:mx-0">
+              <div className="relative w-full rotate-[1.6deg] border border-[#1a1813]/20 bg-[#fffdf8] p-1 shadow-md sm:p-1.5">
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -top-2 left-1/2 h-3.5 w-12 -translate-x-1/2 -rotate-2 bg-[#e8cf86]/80 shadow-xs"
+                  className="pointer-events-none absolute -top-1.5 left-1/2 h-2.5 w-8 -translate-x-1/2 -rotate-2 bg-[#e8cf86]/80 shadow-xs sm:-top-2 sm:h-3.5 sm:w-12"
                 />
                 <div className="aspect-video w-full overflow-hidden bg-[#121210]">
                   <img
@@ -145,7 +145,7 @@ export function SlipBoxSpotlight({
                     className="h-full w-full object-cover"
                   />
                 </div>
-                <p className="mt-1 truncate text-center text-[10px] text-[#5c564b]">
+                <p className="mt-1 hidden truncate text-center text-[10px] text-[#5c564b] sm:block">
                   Reel #{selectedIndex + 1} · {selectedVideo.category}
                 </p>
               </div>
@@ -153,13 +153,13 @@ export function SlipBoxSpotlight({
           </div>
 
           {/* CTA + Typewriter Note */}
-          <div className="mt-7 flex flex-wrap items-center gap-4">
+          <div className="mt-4 flex flex-wrap items-center gap-3 sm:mt-7 sm:gap-4">
             <button
               type="button"
               data-primary-cta="true"
               disabled={startingId !== null}
               onClick={() => onStartRoom(selectedVideo)}
-              className="inline-flex h-11 items-center gap-2 rounded-[2px] bg-[#111110] px-6 text-sm font-bold text-[#faf6ee] shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-[#232320] cursor-pointer disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-2 rounded-[2px] bg-[#111110] px-4 text-xs font-bold text-[#faf6ee] shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-[#232320] cursor-pointer disabled:opacity-50 sm:h-11 sm:px-6 sm:text-sm"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
               <span>
@@ -168,14 +168,14 @@ export function SlipBoxSpotlight({
                   : "Start Screening Room"}
               </span>
             </button>
-            <span className="text-xs text-[#544f46]">
+            <span className="hidden text-xs text-[#544f46] sm:inline">
               Synced to the millisecond. Zero signup for guests.
             </span>
           </div>
 
           {/* Crimson Cross-Reference Links */}
           {seeAlsoLinks.length > 0 && (
-            <div className="mt-7 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#2b2823]">
+            <div className="mt-4 hidden flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#2b2823] sm:mt-7 sm:flex">
               <span className="italic text-[#5e584e]">see also</span>
               {seeAlsoLinks.map((v, idx) => (
                 <button
@@ -194,14 +194,14 @@ export function SlipBoxSpotlight({
           {/* Iconic Punched Binder Hole at Bottom Center */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-3 left-1/2 h-5 w-5 -translate-x-1/2 rounded-full bg-[#174a3a] shadow-[inset_0_2px_4px_rgba(0,0,0,0.45)]"
+            className="pointer-events-none absolute bottom-2 left-1/2 h-4 w-4 -translate-x-1/2 rounded-full bg-[#174a3a] shadow-[inset_0_2px_4px_rgba(0,0,0,0.45)] sm:bottom-3 sm:h-5 sm:w-5"
           />
         </div>
 
-        {/* Right Stack: 3 Flying / Dealing Angled Movie Index Cards */}
+        {/* Flying / Dealing Angled Movie Index Cards — overlaps bottom on phones so all 3 fly in above the fold! */}
         <div
           key={`stack-${filter}-${dealTick}`}
-          className="relative z-20 flex flex-col gap-3.5 lg:col-span-4 lg:-ml-10 lg:mt-14"
+          className="relative z-20 -mt-2.5 flex flex-col gap-2 px-1.5 sm:mt-4 sm:gap-3.5 sm:px-0 lg:col-span-4 lg:-ml-10 lg:mt-14"
         >
           {flyingCards.map((card, i) => {
             const flyClass =
@@ -215,9 +215,9 @@ export function SlipBoxSpotlight({
                 key={card.id}
                 type="button"
                 onClick={() => handlePick(card.id)}
-                className={`slipbox-ruled-card ${flyClass} ${CARD_ANGLES[i] || ""} group w-full px-4 py-3 text-left transition-all duration-200 hover:z-30 hover:-translate-y-1.5 hover:rotate-0 hover:shadow-2xl cursor-pointer`}
+                className={`slipbox-ruled-card ${flyClass} ${CARD_ANGLES[i] || ""} group w-full px-3 py-2 text-left transition-all duration-200 hover:z-30 hover:-translate-y-1.5 hover:rotate-0 hover:shadow-2xl cursor-pointer sm:px-4 sm:py-3`}
               >
-                <div className="flex items-center justify-between gap-2 border-b border-[#c83c3c]/85 pb-1.5 text-[11px]">
+                <div className="flex items-center justify-between gap-2 border-b border-[#c83c3c]/85 pb-1 text-[11px] sm:pb-1.5">
                   <span className="truncate font-bold text-[#b93434]">
                     {CARD_CODES[i] || `${i + 2}`}{" "}
                     <span className="text-[#171715]">{card.title}</span>
@@ -229,22 +229,22 @@ export function SlipBoxSpotlight({
                   </span>
                 </div>
 
-                <div className="mt-2 flex items-start gap-2.5">
+                <div className="mt-1.5 flex items-start gap-2.5 sm:mt-2">
                   <div className="min-w-0 flex-1">
-                    <p className="line-clamp-2 text-xs leading-[1.6] text-[#282520]">
+                    <p className="line-clamp-1 text-[11px] leading-[1.5] text-[#282520] sm:line-clamp-2 sm:text-xs sm:leading-[1.6]">
                       {card.description || `${card.category} ready to watch together.`}
                     </p>
-                    <p className="mt-1.5 text-[11px] italic text-[#b93434] group-hover:underline">
+                    <p className="mt-1 text-[10px] italic text-[#b93434] group-hover:underline sm:mt-1.5 sm:text-[11px]">
                       {i === 0
                         ? `see also ${CARD_CODES[1]}, ${CARD_CODES[2]}`
-                        : `from ${CARD_CODES[0]} · click to load`}
+                        : `from ${CARD_CODES[0]} · tap to load`}
                     </p>
                   </div>
                   {card.poster_url && (
                     <img
                       src={card.poster_url}
                       alt=""
-                      className="h-11 w-16 shrink-0 rounded-[1px] border border-[#171715]/15 object-cover shadow-xs"
+                      className="h-9 w-14 shrink-0 rounded-[1px] border border-[#171715]/15 object-cover shadow-xs sm:h-11 sm:w-16"
                     />
                   )}
                 </div>

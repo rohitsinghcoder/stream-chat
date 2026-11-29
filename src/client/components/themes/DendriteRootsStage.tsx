@@ -405,9 +405,9 @@ export function DendriteRootsStage({
   }
 
   return (
-    <section className="relative z-10 py-3 sm:py-6">
+    <section className="relative z-10 py-1 sm:py-6">
       {/* Editorial Underlined Filter Bar (mirrors "How it works · Your files · Price") */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-[#120e07]/15 pb-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-[#120e07]/15 pb-2.5 sm:mb-6 sm:gap-4 sm:pb-3">
         <div className="flex flex-wrap items-center gap-6">
           {(
             [
@@ -445,10 +445,10 @@ export function DendriteRootsStage({
         </button>
       </div>
 
-      {/* Main Ochre Editorial Grid */}
-      <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
+      {/* Main Ochre Editorial Grid — Growing Root Tree renders ABOVE the fold on mobile! */}
+      <div className="grid grid-cols-1 items-center gap-4 sm:gap-7 lg:grid-cols-12 lg:gap-8">
         {/* Left Literary Serif Column */}
-        <div className="space-y-6 lg:col-span-6">
+        <div className="space-y-4 sm:space-y-6 lg:col-span-6">
           <p className="text-xs italic tracking-wide text-[#2a1f0b]">
             {sourceBadgeLabel(selectedVideo)} · {selectedVideo.category}
             {selectedVideo.duration_sec > 0
@@ -459,23 +459,23 @@ export function DendriteRootsStage({
               : ""}
           </p>
 
-          <h1 className="font-display-world text-4xl font-normal leading-[1.03] tracking-[-0.02em] text-[#120e07] sm:text-5xl lg:text-[60px]">
+          <h1 className="font-display-world text-3xl font-normal leading-[1.03] tracking-[-0.02em] text-[#120e07] sm:text-5xl lg:text-[60px]">
             {selectedVideo.title}
           </h1>
 
-          <p className="max-w-[46ch] text-base leading-[1.68] text-[#1f180b] sm:text-[18px]">
+          <p className="max-w-[46ch] text-sm leading-[1.6] text-[#1f180b] sm:text-[18px] sm:leading-[1.68]">
             {selectedVideo.description ||
               "Every scene plays in lockstep across every screen. Start a room once, invite your friends with a code, and let the conversation grow alongside the film."}
           </p>
 
           {/* Stark Obsidian CTA + Italic Caption */}
-          <div className="flex flex-wrap items-center gap-5 pt-2">
+          <div className="flex flex-wrap items-center gap-4 pt-1 sm:gap-5 sm:pt-2">
             <button
               type="button"
               data-primary-cta="true"
               disabled={startingId !== null}
               onClick={() => onStartRoom(selectedVideo)}
-              className="inline-flex h-12 items-center gap-2.5 bg-[#120e07] px-7 text-base font-medium text-[#e0a22e] transition-colors hover:bg-[#241c0e] cursor-pointer disabled:opacity-50"
+              className="inline-flex h-11 items-center gap-2.5 bg-[#120e07] px-6 text-sm font-medium text-[#e0a22e] transition-colors hover:bg-[#241c0e] cursor-pointer disabled:opacity-50 sm:h-12 sm:px-7 sm:text-base"
             >
               <Play className="h-4 w-4 fill-current" />
               <span>
@@ -535,14 +535,14 @@ export function DendriteRootsStage({
           </div>
         </div>
 
-        {/* Right Procedural Growing Ink Root / Dendrite Tree — 100% Unobstructed */}
-        <div className="relative flex flex-col items-center justify-center lg:col-span-6">
-          <div className="relative w-full max-w-[580px]">
+        {/* Procedural Growing Ink Root / Dendrite Tree — First above the fold on mobile, Right on desktop */}
+        <div className="order-first relative flex flex-col items-center justify-center lg:order-last lg:col-span-6">
+          <div className="relative w-full max-w-[310px] sm:max-w-[440px] lg:max-w-[580px]">
             <canvas
               ref={canvasRef}
               onClick={() => setGrowthNonce((n) => n + 1)}
               aria-label="Animated growing organic ink root illustration"
-              title="Click to sprout a new root growth pattern"
+              title="Tap to sprout a new root growth pattern"
               className="block h-auto w-full cursor-pointer select-none"
               style={{ aspectRatio: "560 / 470" }}
             />
