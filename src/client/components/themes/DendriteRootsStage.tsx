@@ -85,14 +85,19 @@ function quadTangentAngle(
  * apical trunk, basal lateral roots, recursive curved branches, and hundreds of
  * micro dendritic spines that sprout sequentially.
  */
-function buildDendriteTree(width: number, height: number, seedVal: number): {
+function buildDendriteTree(
+  width: number,
+  height: number,
+  seedVal: number,
+  centeredMobile: boolean
+): {
   somaX: number;
   somaY: number;
   segments: BranchSeg[];
 } {
   const rand = makeRng(seedVal);
   const segments: BranchSeg[] = [];
-  const somaX = width * 0.5;
+  const somaX = centeredMobile ? width * 0.5 : width * 0.56;
   const somaY = height * 0.84;
 
   const makeSpines = (count: number, depth: number) => {
@@ -224,17 +229,20 @@ function buildDendriteTree(width: number, height: number, seedVal: number): {
   addBranch(trunk1X, trunk1Y, -Math.PI / 2 + 0.42, height * 0.25, 2.3, 1.0, 0.48, 0.45, 1, 3);
   addBranch(trunk1X, trunk1Y, -Math.PI / 2 + (rand() - 0.5) * 0.16, height * 0.22, 1.8, 0.85, 0.52, 0.4, 1, 2);
 
-  // Mid-trunk horizontal-arching dendrites (balanced left & right reach from center)
+  // Mid-trunk horizontal-arching dendrites (centered on mobile, wide desktop reach on PC)
   for (let k = 0; k < 4; k++) {
     const t = 0.26 + k * 0.18;
     const pt = quadPoint(somaX, somaY - 10, trunk1Cx, trunk1Cy, trunk1X, trunk1Y, t);
     const side = k % 2 === 0 ? -1 : 1;
-    const baseAngle = side < 0 ? Math.PI + 0.22 + (rand() - 0.5) * 0.42 : -0.22 + (rand() - 0.5) * 0.42;
+    const baseAngle =
+      side < 0
+        ? Math.PI + 0.22 + (rand() - 0.5) * (centeredMobile ? 0.42 : 0.45)
+        : -0.22 + (rand() - 0.5) * (centeredMobile ? 0.42 : 0.45);
     addBranch(
       pt.x,
       pt.y,
       baseAngle,
-      width * (0.21 + rand() * 0.09),
+      width * (centeredMobile ? 0.21 + rand() * 0.09 : 0.24 + rand() * 0.13),
       2.2,
       0.85,
       0.24 + k * 0.11,
@@ -244,12 +252,20 @@ function buildDendriteTree(width: number, height: number, seedVal: number): {
     );
   }
 
-  // 2. Basal lateral roots fanning out symmetrically from the centered soma bulb
-  addBranch(somaX - 6, somaY - 2, Math.PI + 0.44, width * 0.28, 2.6, 0.9, 0.14, 0.52, 1, 3);
-  addBranch(somaX - 8, somaY + 4, Math.PI - 0.24, width * 0.27, 2.5, 0.85, 0.2, 0.52, 1, 3);
-  addBranch(somaX + 6, somaY - 2, -0.44, width * 0.28, 2.6, 0.9, 0.16, 0.52, 1, 3);
-  addBranch(somaX + 8, somaY + 4, 0.24, width * 0.27, 2.5, 0.85, 0.22, 0.52, 1, 3);
-  addBranch(somaX - 2, somaY + 12, Math.PI / 2 + 0.2, height * 0.13, 1.8, 0.7, 0.24, 0.36, 1, 2);
+  // 2. Basal lateral roots (symmetrical on mobile, original asymmetric PC spread on desktop)
+  if (centeredMobile) {
+    addBranch(somaX - 6, somaY - 2, Math.PI + 0.44, width * 0.28, 2.6, 0.9, 0.14, 0.52, 1, 3);
+    addBranch(somaX - 8, somaY + 4, Math.PI - 0.24, width * 0.27, 2.5, 0.85, 0.2, 0.52, 1, 3);
+    addBranch(somaX + 6, somaY - 2, -0.44, width * 0.28, 2.6, 0.9, 0.16, 0.52, 1, 3);
+    addBranch(somaX + 8, somaY + 4, 0.24, width * 0.27, 2.5, 0.85, 0.22, 0.52, 1, 3);
+    addBranch(somaX - 2, somaY + 12, Math.PI / 2 + 0.2, height * 0.13, 1.8, 0.7, 0.24, 0.36, 1, 2);
+  } else {
+    addBranch(somaX - 6, somaY - 2, Math.PI + 0.48, width * 0.34, 2.6, 0.9, 0.14, 0.52, 1, 3);
+    addBranch(somaX - 8, somaY + 4, Math.PI - 0.26, width * 0.36, 2.5, 0.85, 0.2, 0.52, 1, 3);
+    addBranch(somaX + 8, somaY + 2, -0.18, width * 0.31, 2.4, 0.85, 0.18, 0.5, 1, 3);
+    addBranch(somaX + 5, somaY + 10, 0.42, width * 0.24, 1.9, 0.75, 0.26, 0.44, 1, 2);
+    addBranch(somaX - 2, somaY + 12, Math.PI / 2 + 0.18, height * 0.14, 1.8, 0.7, 0.22, 0.36, 1, 2);
+  }
 
   // 3. Downward axon stem exiting bottom of canvas
   segments.push({
@@ -282,6 +298,17 @@ export function DendriteRootsStage({
 }: DendriteRootsStageProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [growthNonce, setGrowthNonce] = useState(0);
+  const [isMobileView, setIsMobileView] = useState(
+    () => typeof window !== "undefined" && window.innerWidth < 1024
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px)");
+    const update = () => setIsMobileView(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -297,7 +324,7 @@ export function DendriteRootsStage({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const seed = hashSeed(`${selectedVideo.id}-${growthNonce}`);
-    const tree = buildDendriteTree(width, height, seed);
+    const tree = buildDendriteTree(width, height, seed, isMobileView);
 
     let rafId = 0;
     const startTs = performance.now();
@@ -391,7 +418,7 @@ export function DendriteRootsStage({
 
     rafId = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(rafId);
-  }, [selectedVideo.id, growthNonce]);
+  }, [selectedVideo.id, growthNonce, isMobileView]);
 
   const selectedKey = selectedVideo.title.trim().toLowerCase();
   const seenRelated = new Set<string>([selectedKey]);
