@@ -377,6 +377,10 @@ stream-chat/
 
 </details>
 
+## License
+
+MIT — see [LICENSE](LICENSE) for details.
+
 ---
 
 <div align="center">
@@ -390,5 +394,7 @@ stream-chat/
     <a href="DESIGN.md">Design System</a>
     &nbsp;&middot;&nbsp;
     <a href="PRODUCT.md">Product Spec</a>
+    &nbsp;&middot;&nbsp;
+    <a href="LICENSE">MIT License</a>
   </sub>
 </div>
